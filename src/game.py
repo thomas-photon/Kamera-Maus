@@ -1,7 +1,6 @@
-# ==============================================================================
 # Kleines Jump-and-Run Spiel, gesteuert über die Klick-Geste.
-# Alles wird direkt in ein numpy Array gezeichnet (nur Text kommt über PIL).
-# ==============================================================================
+# Alles wird direkt in ein numpy Array gezeichnet 
+# (nur Text kommt über PIL).
 
 import random
 import time
@@ -22,9 +21,9 @@ OBSTACLE_COLOR = (250, 0, 150)
 TEXT_COLOR = (230, 230, 230)
 
 # Spieler
-PLAYER_X = 80
-PLAYER_W = 30
-PLAYER_H = 40
+PLAYER_X = 80 # Wo der Würfel hozizontal steht
+PLAYER_W = 30 # Breite vom Würfel
+PLAYER_H = 40 # Höhe vom Würfel
 
 # Physik (alles in Pixel pro Sekunde)
 GRAVITY = 2500

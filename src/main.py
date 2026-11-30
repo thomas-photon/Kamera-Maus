@@ -370,11 +370,9 @@ def draw_camera(canvas, cam_frame):
 def draw_game(canvas, game: RunnerGame):
     # Spiel auf die ganze rechte Seite hochskalieren und vertikal zentrieren
     game_img = game.draw(font_normal)
-    scale = (WINDOW_W - LEFT_W) / game_img.shape[1]
-
-    # INTER_NEAREST damit die Kanten scharf bleiben
     game_img = cv2.resize(
-        game_img, None, fx=scale, fy=scale, interpolation=cv2.INTER_NEAREST
+        game_img, None, fx=(WINDOW_W - LEFT_W) / game_img.shape[1], fy=(WINDOW_W - LEFT_W) / game_img.shape[1],
+        interpolation=cv2.INTER_NEAREST,  # NEAREST damit die Kanten scharf bleiben
     )
     game_h = game_img.shape[0]
     y = (WINDOW_H - game_h) // 2
