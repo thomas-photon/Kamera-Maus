@@ -23,6 +23,8 @@ from mediapipe.tasks import python
 from mediapipe.tasks.python import vision
 from PIL import Image, ImageDraw, ImageFont
 
+from game import RunnerGame
+
 # fmt: off
 # Verbindungen zwischen den 21 Handpunkten
 connections = [
@@ -34,6 +36,22 @@ connections = [
     (0, 17),  # Handkante
 ]
 # fmt: on
+
+# Slider links in der GUI (Pixel im GUI-Bild)
+SLIDER_X = (50, 250)  # linker und rechter Slider
+SLIDER_TOP = 300
+SLIDER_BOTTOM = 500
+SLIDER_MAX = 3  # Wert ganz unten am Slider
+
+# Reset-Button unter den Slidern (x1, y1, x2, y2)
+RESET_BUTTON = (20, 535, 380, 585)
+
+# Standardwerte für die Schwellen
+DEFAULT_THRESHOLD_ON = 0.35
+DEFAULT_THRESHOLD_OFF = 0.55
+
+# Bildbreite für die Handerkennung, kleiner = schneller
+DETECTION_WIDTH = 640
 
 font_normal: ImageFont.FreeTypeFont
 font_title: ImageFont.FreeTypeFont
@@ -62,6 +80,7 @@ def init_model():
 
     options = vision.HandLandmarkerOptions(
         base_options=base_options,
+        running_mode=vision.RunningMode.VIDEO,  # nutzt Tracking zwischen Frames -> schneller
         num_hands=1,
         min_hand_detection_confidence=0.5,
         min_hand_presence_confidence=0.5,
@@ -111,17 +130,24 @@ def get_frame(cap):
 
 
 def hand_detection(rgb_frame):
-    # MediaPipe Image erstellen
-    mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb_frame)
+    height, width, _ = rgb_frame.shape
 
-    # Hand erkennen
-    result = landmarker.detect(mp_image)
+    # Für die Erkennung reicht ein kleines Bild, das spart viel Zeit.
+    # Die Landmarks sind normiert (0..1), daher passen sie trotzdem aufs grosse Bild.
+    scale = DETECTION_WIDTH / width
+    small = cv2.resize(rgb_frame, (DETECTION_WIDTH, int(height * scale)))
+
+    # MediaPipe Image erstellen
+    mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=small)
+
+    # Hand erkennen (im VIDEO Modus braucht es einen Zeitstempel in ms)
+    timestamp_ms = int(time.monotonic() * 1000)
+    result = landmarker.detect_for_video(mp_image, timestamp_ms)
     points = []  # Landmark-Koordinaten
 
     # Wenn eine Hand erkannt wurde
     if result.hand_landmarks:
         for hand_landmarks in result.hand_landmarks:
-            height, width, _ = rgb_frame.shape
 
             for landmark in hand_landmarks:
                 x = int(landmark.x * width)
@@ -150,8 +176,11 @@ class Gesture_controll:
         self.dist_right = 0
 
         # relative Thresholds
-        self.click_threshold_ON = 0.35
-        self.click_threshold_OFF = 0.55
+        self.reset_thresholds()
+
+    def reset_thresholds(self):
+        self.click_threshold_ON = DEFAULT_THRESHOLD_ON
+        self.click_threshold_OFF = DEFAULT_THRESHOLD_OFF
 
     def check_gestures(self, points):
         pts = np.array(points, dtype=float)
@@ -208,18 +237,64 @@ def get_cam_num():
         sys.exit(1)
 
 
-def gui_add_slider(background, x, gesture, dist):
-    cv2.line(background, (x, 500), (x, 300), (150, 150, 150), 10)
+def value_to_slider_y(value):
+    return int(SLIDER_TOP + (SLIDER_BOTTOM - SLIDER_TOP) / SLIDER_MAX * value)
 
-    y_on = int(300 + 200 / 3 * gesture.click_threshold_ON)
+
+def slider_y_to_value(y):
+    return (y - SLIDER_TOP) / (SLIDER_BOTTOM - SLIDER_TOP) * SLIDER_MAX
+
+
+def gui_add_slider(background, x, gesture, dist):
+    cv2.line(background, (x, SLIDER_BOTTOM), (x, SLIDER_TOP), (150, 150, 150), 10)
+
+    y_on = value_to_slider_y(gesture.click_threshold_ON)
     cv2.line(background, (x - 10, y_on), (x + 10, y_on), (250, 0, 150), 10)
 
-    y_off = int(300 + 200 / 3 * gesture.click_threshold_OFF)
+    y_off = value_to_slider_y(gesture.click_threshold_OFF)
     cv2.line(background, (x - 10, y_off), (x + 10, y_off), (250, 150, 0), 10)
 
-    y = dist if dist > 0 else 3
-    y_pos = int(300 + 200 / 3 * y)
-    cv2.line(background, (x, 500), (x, y_pos), (0, 0, 250), 10)
+    y = dist if dist > 0 else SLIDER_MAX
+    cv2.line(background, (x, SLIDER_BOTTOM), (x, value_to_slider_y(y)), (0, 0, 250), 10)
+
+
+# welcher Marker gerade mit der Maus gezogen wird ("on", "off" oder None)
+dragged_marker = None
+
+
+def on_mouse(event, x, y, flags, gesture):
+    # Schwellwerte mit der Maus an den Slidern verschieben
+    global dragged_marker
+
+    # Klick auf Reset-Button
+    x1, y1, x2, y2 = RESET_BUTTON
+    if event == cv2.EVENT_LBUTTONDOWN and x1 <= x <= x2 and y1 <= y <= y2:
+        gesture.reset_thresholds()
+        return
+
+    if event == cv2.EVENT_LBUTTONDOWN:
+        on_slider = any(abs(x - sx) < 25 for sx in SLIDER_X)
+        if not on_slider or not (SLIDER_TOP - 10 <= y <= SLIDER_BOTTOM + 10):
+            return
+
+        # den Marker nehmen der näher an der Maus ist
+        value = slider_y_to_value(y)
+        dist_on = abs(value - gesture.click_threshold_ON)
+        dist_off = abs(value - gesture.click_threshold_OFF)
+        dragged_marker = "on" if dist_on < dist_off else "off"
+
+    elif event == cv2.EVENT_LBUTTONUP:
+        dragged_marker = None
+
+    if dragged_marker is None:
+        return
+
+    if event in (cv2.EVENT_LBUTTONDOWN, cv2.EVENT_MOUSEMOVE):
+        value = min(max(slider_y_to_value(y), 0), SLIDER_MAX)
+        if dragged_marker == "on":
+            gesture.click_threshold_ON = value
+        else:
+            gesture.click_threshold_OFF = value
 
 
 def draw_gui(rgb_frame, gesture: Gesture_controll, fps: int):
@@ -246,6 +321,14 @@ def draw_gui(rgb_frame, gesture: Gesture_controll, fps: int):
         fill=(277, 277, 277),
     )
 
+    # Reset-Button
+    draw.rectangle(RESET_BUTTON, outline=(150, 150, 150), width=3)
+    button_center = (
+        (RESET_BUTTON[0] + RESET_BUTTON[2]) // 2,
+        (RESET_BUTTON[1] + RESET_BUTTON[3]) // 2,
+    )
+    draw.text(button_center, "Reset (r)", font=font_normal, fill=(230, 230, 230), anchor="mm")
+
     background[:] = pil_img
 
     gui_add_slider(background, 50, gesture, gesture.dist_left)
@@ -262,6 +345,14 @@ def draw_gui(rgb_frame, gesture: Gesture_controll, fps: int):
         cv2.circle(background, (250, 250), 20, (0, 200, 200), 5)
 
     rgb_frame[: background.shape[0], : background.shape[1]] = background
+
+
+def draw_game(rgb_frame, game: RunnerGame):
+    # Spiel unten rechts ins Kamerabild setzen
+    game_img = game.draw(font_normal)
+    height, width, _ = rgb_frame.shape
+    game_h, game_w, _ = game_img.shape
+    rgb_frame[height - game_h :, width - game_w :] = game_img
 
 
 def controll_windows():
@@ -301,6 +392,8 @@ if __name__ == "__main__":
     landmarker = init_model()
 
     gesture = Gesture_controll()
+    game = RunnerGame()
+    last_click = False  # für Flankenerkennung beim Springen
 
     init_font()
 
@@ -308,6 +401,7 @@ if __name__ == "__main__":
     window_name = "Kamera-Maus"
     cv2.namedWindow(window_name, cv2.WINDOW_NORMAL)
     cv2.setWindowProperty(window_name, cv2.WND_PROP_FULLSCREEN, cv2.WINDOW_FULLSCREEN)
+    cv2.setMouseCallback(window_name, on_mouse, gesture)
 
     fps = 0
     fps_time = 0
@@ -322,7 +416,15 @@ if __name__ == "__main__":
 
         gesture.check_gestures(points)
 
+        # nur beim Übergang offen -> zu springen, nicht dauerhaft
+        if gesture.BNT_L and not last_click:
+            game.jump()
+        last_click = gesture.BNT_L
+
+        game.update()
+
         draw_gui(rgb_frame, gesture, fps_display)
+        draw_game(rgb_frame, game)
 
         frame = cv2.cvtColor(rgb_frame, cv2.COLOR_RGB2BGR)
 
@@ -332,6 +434,10 @@ if __name__ == "__main__":
         match chr(key):
             case "q":
                 break
+            case "r":
+                gesture.reset_thresholds()
+            case " ":
+                game.jump()
             case "j":
                 gesture.click_threshold_OFF += 0.1
             case "k":
