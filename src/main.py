@@ -37,6 +37,14 @@ connections = [
 ]
 # fmt: on
 
+# Fenster-Layout (wird im Vollbild auf den Bildschirm skaliert)
+# links: GUI oben, Kamerabild darunter | rechts: Spiel
+WINDOW_W = 1920
+WINDOW_H = 1080
+LEFT_W = 640  # Breite der linken Spalte
+GUI_H = 600  # Höhe vom GUI-Panel
+BG_COLOR = (18, 18, 18)
+
 # Slider links in der GUI (Pixel im GUI-Bild)
 SLIDER_X = (50, 250)  # linker und rechter Slider
 SLIDER_TOP = 300
@@ -347,12 +355,30 @@ def draw_gui(rgb_frame, gesture: Gesture_controll, fps: int):
     rgb_frame[: background.shape[0], : background.shape[1]] = background
 
 
-def draw_game(rgb_frame, game: RunnerGame):
-    # Spiel unten rechts ins Kamerabild setzen
+def resize_to_width(img, new_width):
+    height, width, _ = img.shape
+    new_height = int(height * new_width / width)
+    return cv2.resize(img, (new_width, new_height))
+
+
+def draw_camera(canvas, cam_frame):
+    # Kamerabild links unter die GUI setzen
+    cam_h = min(cam_frame.shape[0], WINDOW_H - GUI_H)
+    canvas[GUI_H : GUI_H + cam_h, :LEFT_W] = cam_frame[:cam_h]
+
+
+def draw_game(canvas, game: RunnerGame):
+    # Spiel auf die ganze rechte Seite hochskalieren und vertikal zentrieren
     game_img = game.draw(font_normal)
-    height, width, _ = rgb_frame.shape
-    game_h, game_w, _ = game_img.shape
-    rgb_frame[height - game_h :, width - game_w :] = game_img
+    scale = (WINDOW_W - LEFT_W) / game_img.shape[1]
+
+    # INTER_NEAREST damit die Kanten scharf bleiben
+    game_img = cv2.resize(
+        game_img, None, fx=scale, fy=scale, interpolation=cv2.INTER_NEAREST
+    )
+    game_h = game_img.shape[0]
+    y = (WINDOW_H - game_h) // 2
+    canvas[y : y + game_h, LEFT_W:] = game_img
 
 
 def controll_windows():
@@ -412,7 +438,10 @@ if __name__ == "__main__":
         if rgb_frame is None:
             continue
 
-        rgb_frame, points = hand_detection(rgb_frame)
+        # Kamerabild gleich auf die linke Spalte verkleinern,
+        # dann werden auch die Handlinien in der richtigen Grösse gezeichnet
+        cam_frame = resize_to_width(rgb_frame, LEFT_W)
+        cam_frame, points = hand_detection(cam_frame)
 
         gesture.check_gestures(points)
 
@@ -423,10 +452,14 @@ if __name__ == "__main__":
 
         game.update()
 
-        draw_gui(rgb_frame, gesture, fps_display)
-        draw_game(rgb_frame, game)
+        canvas = np.zeros((WINDOW_H, WINDOW_W, 3), dtype="uint8")  # y, x
+        canvas[:, :] = BG_COLOR
 
-        frame = cv2.cvtColor(rgb_frame, cv2.COLOR_RGB2BGR)
+        draw_gui(canvas, gesture, fps_display)
+        draw_camera(canvas, cam_frame)
+        draw_game(canvas, game)
+
+        frame = cv2.cvtColor(canvas, cv2.COLOR_RGB2BGR)
 
         cv2.imshow(window_name, frame)
 
