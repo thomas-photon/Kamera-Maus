@@ -25,6 +25,8 @@ from PIL import Image, ImageDraw, ImageFont
 
 from game import RunnerGame
 
+DEBUG_OUT = True
+
 # fmt: off
 # Verbindungen zwischen den 21 Handpunkten
 connections = [
@@ -41,8 +43,6 @@ connections = [
 # links: GUI oben, Kamerabild darunter | rechts: Spiel
 WINDOW_W = 1920
 WINDOW_H = 1080
-LEFT_W = 640  # Breite der linken Spalte
-GUI_H = 600  # Höhe vom GUI-Panel
 BG_COLOR = (18, 18, 18)
 
 # Slider links in der GUI (Pixel im GUI-Bild)
@@ -113,7 +113,7 @@ def init_cam(cam_num):
     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 1080)  # 720p für 16:9
     cap.set(cv2.CAP_PROP_FPS, 30)
 
-    if 1:
+    if DEBUG_OUT:
         width = cap.get(cv2.CAP_PROP_FRAME_WIDTH)
         height = cap.get(cv2.CAP_PROP_FRAME_HEIGHT)
         fps = cap.get(cv2.CAP_PROP_FPS)
@@ -208,7 +208,8 @@ class Gesture_controll:
         # Linksklick
         if not self.BNT_L and self.dist_left < self.click_threshold_ON:
             self.BNT_L = True
-            print("Linksklick")
+            if DEBUG_OUT:
+                print("Linksklick")
 
         elif self.BNT_L and self.dist_left > self.click_threshold_OFF:
             self.BNT_L = False
@@ -216,7 +217,8 @@ class Gesture_controll:
         # Rechtsklick
         if not self.BNT_R and self.dist_right < self.click_threshold_ON:
             self.BNT_R = True
-            print("Rechtsklick")
+            if DEBUG_OUT:
+                print("Rechtsklick")
 
         elif self.BNT_R and self.dist_right > self.click_threshold_OFF:
             self.BNT_R = False
@@ -244,6 +246,24 @@ def get_cam_num():
         print("Keine gültige cap!")
         sys.exit(1)
 
+def get_bg_size():
+    try:
+        print("Wähle die Monitor grösse:")
+        print("1: 1920x1080")
+        print("2: 2560x1440")
+        user_input = input("Bitte Auflösung auswählen (Default = 2): ")
+        match user_input:
+            case "":
+                return (2560, 1440)
+            case "1":
+                return (1920, 1080)
+            case "2":
+                return (2560, 1440)
+            case _: # fallback bei falschem input
+                return (1920, 1080)
+
+    except KeyboardInterrupt:
+        sys.exit(1)
 
 def value_to_slider_y(value):
     return int(SLIDER_TOP + (SLIDER_BOTTOM - SLIDER_TOP) / SLIDER_MAX * value)
@@ -305,7 +325,8 @@ def on_mouse(event, x, y, flags, gesture):
             gesture.click_threshold_OFF = value
 
 
-def draw_gui(rgb_frame, gesture: Gesture_controll, fps: int):
+def draw_gui(gesture: Gesture_controll, fps: int):
+    """return a 600x400 px info box"""
     background = np.zeros((600, 400, 3), dtype="uint8")  # y, x
     background[:, :] = (18, 18, 18)
 
@@ -352,32 +373,7 @@ def draw_gui(rgb_frame, gesture: Gesture_controll, fps: int):
     else:
         cv2.circle(background, (250, 250), 20, (0, 200, 200), 5)
 
-    rgb_frame[: background.shape[0], : background.shape[1]] = background
-
-
-def resize_to_width(img, new_width):
-    height, width, _ = img.shape
-    new_height = int(height * new_width / width)
-    return cv2.resize(img, (new_width, new_height))
-
-
-def draw_camera(canvas, cam_frame):
-    # Kamerabild links unter die GUI setzen
-    cam_h = min(cam_frame.shape[0], WINDOW_H - GUI_H)
-    canvas[GUI_H : GUI_H + cam_h, :LEFT_W] = cam_frame[:cam_h]
-
-
-def draw_game(canvas, game: RunnerGame):
-    # Spiel auf die ganze rechte Seite hochskalieren und vertikal zentrieren
-    game_img = game.draw(font_normal)
-    game_img = cv2.resize(
-        game_img, None, fx=(WINDOW_W - LEFT_W) / game_img.shape[1], fy=(WINDOW_W - LEFT_W) / game_img.shape[1],
-        interpolation=cv2.INTER_NEAREST,  # NEAREST damit die Kanten scharf bleiben
-    )
-    game_h = game_img.shape[0]
-    y = (WINDOW_H - game_h) // 2
-    canvas[y : y + game_h, LEFT_W:] = game_img
-
+    return background
 
 def controll_windows():
     # Bildschirmgrösse holen
@@ -406,6 +402,8 @@ if __name__ == "__main__":
         # from evdev import ecodes as e
 
         os.environ["QT_QPA_PLATFORM"] = "xcb"  # notwendig für mediapipe auf Linux
+
+    WINDOW_W, WINDOW_H = get_bg_size()
 
     # Kamera auswählen
     cam_num = get_cam_num()
@@ -437,10 +435,7 @@ if __name__ == "__main__":
         if rgb_frame is None:
             continue
 
-        # Kamerabild gleich auf die linke Spalte verkleinern,
-        # dann werden auch die Handlinien in der richtigen Grösse gezeichnet
-        cam_frame = resize_to_width(rgb_frame, LEFT_W)
-        cam_frame, points = hand_detection(cam_frame)
+        cam_frame, points = hand_detection(rgb_frame)
 
         gesture.check_gestures(points)
 
@@ -454,12 +449,22 @@ if __name__ == "__main__":
 
         game.update()
 
-        canvas = np.zeros((WINDOW_H, WINDOW_W, 3), dtype="uint8")  # y, x
+        canvas = np.zeros((1440, 2560, 3), dtype="uint8")  # y, x
+        # canvas = np.zeros((1600, 2560, 3), dtype="uint8")  # y, x
         canvas[:, :] = BG_COLOR
 
-        draw_gui(canvas, gesture, fps_display)
-        draw_camera(canvas, cam_frame)
-        draw_game(canvas, game)
+        gui = draw_gui(gesture, fps_display)
+        canvas[0:900, 0:600] = cv2.resize(gui, (600, 900))
+
+        # cam target 1920x1080
+        fhd_frame = cv2.resize(cam_frame, (1920, 1080))
+        canvas[0:1080, 640:2560] = fhd_frame
+
+        # draw_game(canvas, game)
+        game_img = game.draw(font_normal)
+        game_img = cv2.resize(game_img, (2560, 360), interpolation=cv2.INTER_NEAREST)
+        canvas[1080:1440, 0:2560] = game_img
+
 
         frame = cv2.cvtColor(canvas, cv2.COLOR_RGB2BGR)
 
