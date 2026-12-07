@@ -1,0 +1,12 @@
+Metadata-Version: 2.4
+Name: Kamera_Maus
+Version: 0.0.1
+Requires-Dist: PyAutoGUI==0.9.54
+Requires-Dist: evdev==2.0.0; sys_platform == "linux"
+Requires-Dist: mediapipe==1.1.1
+Requires-Dist: numpy==2.5.4
+Requires-Dist: opencv-contrib-python==5.0.0.93
+Requires-Dist: pillow==13.0.0
+Provides-Extra: dev
+Requires-Dist: ruff>=0.2.0; extra == "dev"
+Requires-Dist: pyrefly; extra == "dev"

@@ -1,0 +1,12 @@
+PyAutoGUI==0.9.54
+mediapipe==1.1.1
+numpy==2.5.4
+opencv-contrib-python==5.0.0.93
+pillow==13.0.0
+
+[:sys_platform == "linux"]
+evdev==2.0.0
+
+[dev]
+ruff>=0.2.0
+pyrefly

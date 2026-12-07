@@ -418,6 +418,7 @@ if __name__ == "__main__":
     gesture = Gesture_controll()
     game = RunnerGame()
     last_click = False  # für Flankenerkennung beim Springen
+    key_duck_until = 0  # Ducken per Taste "s" (hält kurz an, da OpenCV kein Loslassen kennt)
 
     init_font()
 
@@ -448,6 +449,9 @@ if __name__ == "__main__":
             game.jump()
         last_click = gesture.BNT_L
 
+        # Ducken solange Daumen + Mittelfinger zusammen sind
+        game.duck(gesture.BNT_R or time.time() < key_duck_until)
+
         game.update()
 
         canvas = np.zeros((WINDOW_H, WINDOW_W, 3), dtype="uint8")  # y, x
@@ -469,6 +473,8 @@ if __name__ == "__main__":
                 gesture.reset_thresholds()
             case " ":
                 game.jump()
+            case "s":
+                key_duck_until = time.time() + 0.5
             case "j":
                 gesture.click_threshold_OFF += 0.1
             case "k":
