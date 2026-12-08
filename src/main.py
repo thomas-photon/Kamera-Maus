@@ -32,10 +32,10 @@ DEBUG_OUT = True
 # fmt: off
 # Verbindungen zwischen den 21 Handpunkten
 connections = [
-    (0, 1), (1, 2), (2, 3), (3, 4),  # Daumen
-    (0, 5), (5, 6), (6, 7), (7, 8),  # Zeigefinger
-    (5, 9), (9, 10), (10, 11), (11, 12),  # Mittelfinger
-    (9, 13), (13, 14), (14, 15), (15, 16),  # Ringfinger
+    (0, 1),   (1, 2),   (2, 3),   (3, 4),    # Daumen
+    (0, 5),   (5, 6),   (6, 7),   (7, 8),    # Zeigefinger
+    (5, 9),   (9, 10),  (10, 11), (11, 12),  # Mittelfinger
+    (9, 13),  (13, 14), (14, 15), (15, 16),  # Ringfinger
     (13, 17), (17, 18), (18, 19), (19, 20),  # Kleiner Finger
     (0, 17),  # Handkante
 ]
@@ -69,6 +69,51 @@ font_title: ImageFont.FreeTypeFont
 def handle_sigterm(signum, frame):
     stop_event.set()
 
+def get_cam_num():
+    try:
+        user_input = input("Bitte Kamera ID auswählen (Default = 0): ")
+        if user_input == "":
+            return 0
+
+        else:
+            return int(user_input)
+    except KeyboardInterrupt:
+        sys.exit(1)
+    except ValueError:
+        print("Keine gültige cap!")
+        sys.exit(1)
+
+
+def get_bg_size():
+    try:
+        print("Wähle die Monitor grösse:")
+        print("1: 1920x1080")
+        print("2: 2560x1440")
+        print("3: 2560x1600")
+        user_input = input("Bitte Auflösung auswählen (Default = 2): ")
+        match user_input:
+            case "" | "2":
+                return (2560, 1440)
+            case "1":
+                return (1920, 1080)
+            case "3":
+                return (2560, 1600)
+            case _:  # fallback bei falschem input
+                return (1920, 1080)
+
+    except KeyboardInterrupt:
+        sys.exit(1)
+
+def get_render_device():
+    try:
+        print("Render Gerät wählen:")
+        user_input = input("1: CPU\t2: GPU (Default = 2): ")
+        return user_input == "1"
+
+    except KeyboardInterrupt:
+        sys.exit(1)
+
+
 
 def init_font():
     global font_normal, font_title
@@ -83,13 +128,22 @@ def init_font():
         font_title = ImageFont.load_default()
 
 
-def init_model():
+def init_model(cpu_render):
     # Modellpfad
     script_dir = Path(__file__).resolve().parent.parent
     model_path = str(script_dir / "assets" / "models" / "hand_landmarker.task")
 
     # MediaPipe Optionen
-    base_options = python.BaseOptions(model_asset_path=model_path)
+    if cpu_render:
+        base_options = python.BaseOptions(
+            model_asset_path=model_path,
+            delegate=python.BaseOptions.Delegate.CPU
+        )
+    else:
+        base_options = python.BaseOptions(
+            model_asset_path=model_path,
+            delegate=python.BaseOptions.Delegate.GPU
+        )
 
     options = vision.HandLandmarkerOptions(
         base_options=base_options,
@@ -175,15 +229,20 @@ def hand_detection(rgb_frame):
 
 class Gesture_controll:
     def __init__(self):
+        self.gesture_controll = True  # if true game disabled
         self.BNT_R = False
         self.BNT_L = False
+        self.BNT_R_old = False
+        self.BNT_L_old = False
         self.pos_x = 0
         self.pos_y = 0
+        self.pos_x_old = 0
+        self.pos_y_old = 0
         self.dist_left = 0
         self.dist_right = 0
 
-        self.fist_threshold_ON = 0.55
-        self.fist_threshold_OFF = 0.70
+        self.fist_threshold_ON = 0.3
+        self.fist_threshold_OFF = 0.40
         self.fist_ratio = 0
         self.is_fist = False
 
@@ -194,18 +253,26 @@ class Gesture_controll:
         self.click_threshold_ON = DEFAULT_THRESHOLD_ON
         self.click_threshold_OFF = DEFAULT_THRESHOLD_OFF
 
-    def check_gestures(self, points):
+    def _reset_stats(self):
+        self.dist_left = 0
+        self.dist_right = 0
+        self.fist_ratio = 0
+
+    def _calc_hand_dist(self, points):
+        """try to detect a hand and calc the distanz between the fingers.
+        returns True if a hand was detectet"""
         pts = np.array(points, dtype=float)
 
         if len(pts) < 21:
             self.BNT_L = False
             self.BNT_R = False
-            self.reset_stats()
-            return
+            self._reset_stats()
+            return False
 
         hand_size = np.linalg.norm(pts[9] - pts[0])
 
-        self.pos_x, self.pos_y = pts[8]
+        # self.pos_x, self.pos_y = pts[8]
+        self.pos_x, self.pos_y = np.mean(pts, axis=0)
 
         # normalisierte Fingerabstände
         self.dist_left = np.linalg.norm(pts[8] - pts[4]) / hand_size
@@ -213,12 +280,17 @@ class Gesture_controll:
 
         # Faust-Erkennung (Zeige-, Mittel-, Ring-, Kleinfinger zur Handfläche eingeklappt)
         fingertip_indices = (8, 12, 16, 20)
+        # fingertip_indices = (16, 20)
         palm_center = (pts[0] + pts[9]) * 0.5
         dist_fists = []
         for idx in fingertip_indices:
             dist_fists.append(np.linalg.norm(pts[idx] - palm_center) / hand_size)
         self.fist_ratio = np.mean(dist_fists)
 
+        return True
+
+    def _check_clicks(self):
+        """detect fist, left or right click"""
         if not self.is_fist and self.fist_ratio < self.fist_threshold_ON:
             self.is_fist = True
             if DEBUG_OUT:
@@ -251,44 +323,58 @@ class Gesture_controll:
         elif self.BNT_R and self.dist_right > self.click_threshold_OFF:
             self.BNT_R = False
 
-    def reset_stats(self):
-        self.dist_left = 0
-        self.dist_right = 0
 
+    def check_gestures(self, points):
+        found_hand = self._calc_hand_dist(points)
+        if not found_hand:
+            return
 
-def get_cam_num():
-    try:
-        user_input = input("Bitte Kamera ID auswählen (Default = 0): ")
-        if user_input == "":
-            return 0
+        self._check_clicks()
 
+    def _accel_mouse(self, delta: float) -> float:
+        deadzone: float = 1.0
+        min_gain: float = 0.2
+        max_gain: float = 0.8
+        scale: float = 20.0
+
+        mag = abs(delta)
+        if mag <= deadzone:
+            return 0.0
+
+        sign = 1.0 if delta > 0.0 else -1.0
+        # Mausbeschleunigung
+        t = min(1.0, (mag - deadzone) / scale)
+        gain = min_gain + (max_gain - min_gain) * (t**1.5)
+        return sign * mag * gain
+
+    def controll_mouse(self, mouse):
+        if self.is_fist:
+            delta_x = (self.pos_x - self.pos_x_old)
+            delta_y = (self.pos_y - self.pos_y_old)
+
+            delta_x = self._accel_mouse(delta_x)
+            delta_y = self._accel_mouse(delta_y)
+
+            mouse.move_mouse(delta_x, delta_y)
+            self.pos_x_old = self.pos_x
+            self.pos_y_old = self.pos_y
         else:
-            return int(user_input)
-    except KeyboardInterrupt:
-        sys.exit(1)
-    except ValueError:
-        print("Keine gültige cap!")
-        sys.exit(1)
+            self.pos_x_old = self.pos_x
+            self.pos_y_old = self.pos_y
 
+        if self.BNT_L and not self.BNT_L_old:
+            # mouse.click_left()
+            threading.Thread(target=mouse.click_left, daemon=True).start()
+            self.BNT_L_old = True
+        elif not self.BNT_L:
+            self.BNT_L_old = False
 
-def get_bg_size():
-    try:
-        print("Wähle die Monitor grösse:")
-        print("1: 1920x1080")
-        print("2: 2560x1440")
-        user_input = input("Bitte Auflösung auswählen (Default = 2): ")
-        match user_input:
-            case "":
-                return (2560, 1440)
-            case "1":
-                return (1920, 1080)
-            case "2":
-                return (2560, 1440)
-            case _:  # fallback bei falschem input
-                return (1920, 1080)
-
-    except KeyboardInterrupt:
-        sys.exit(1)
+        if self.BNT_R and not self.BNT_R_old:
+            # mouse.click_right()
+            threading.Thread(target=mouse.click_right, daemon=True).start()
+            self.BNT_R_old = True
+        elif not self.BNT_R:
+            self.BNT_R_old = False
 
 
 def value_to_slider_y(value):
@@ -431,6 +517,8 @@ def prosses_useriput_key(gesture, game):
             gesture.click_threshold_ON -= 0.1
         case "l":
             gesture.click_threshold_ON += 0.1
+        case "g":
+            gesture.gesture_controll = not gesture.gesture_controll
 
     gesture.click_threshold_ON = max(0, gesture.click_threshold_ON)
     gesture.click_threshold_OFF = max(
@@ -442,22 +530,35 @@ def prosses_useriput_key(gesture, game):
     )
     return 0
 
+def game_mode(game, last_click):
+    # nur beim Übergang offen -> zu springen, nicht dauerhaft
+    if gesture.BNT_L and not last_click:
+        game.jump()
+    last_click = gesture.BNT_L
+
+    # Ducken solange Daumen + Mittelfinger zusammen sind
+    game.duck(gesture.BNT_R or time.time() < key_duck_until)
+
+    game.update()
 
 if __name__ == "__main__":
     if os.name == "nt":
         print("Windows")
-        # import pyautogui
+        from mouse_windows import WindowsMouse
+
+        mouse = WindowsMouse()
 
     else:
         print("linux")
-        # import evdev
-        # from evdev import ecodes as e
+        from mouse_linux import LinuxMouse
 
+        mouse = LinuxMouse()
         os.environ["QT_QPA_PLATFORM"] = "xcb"  # notwendig für mediapipe auf Linux
 
     signal.signal(signal.SIGTERM, handle_sigterm)
     signal.signal(signal.SIGINT, handle_sigterm)
 
+    cpu_render = get_render_device()
     WINDOW_W, WINDOW_H = get_bg_size()
 
     # Kamera auswählen
@@ -466,14 +567,13 @@ if __name__ == "__main__":
 
     # Kamera und Modell initialisieren
     cap = init_cam(cam_num)
-    landmarker = init_model()
+    landmarker = init_model(cpu_render)
 
     gesture = Gesture_controll()
     game = RunnerGame()
     last_click = False  # für Flankenerkennung beim Springen
-    key_duck_until = (
-        0  # Ducken per Taste "s" (hält kurz an, da OpenCV kein Loslassen kennt)
-    )
+    # Ducken per Taste "s" (hält kurz an, da OpenCV kein Loslassen kennt)
+    key_duck_until = 0
 
     init_font()
 
@@ -487,8 +587,6 @@ if __name__ == "__main__":
     fps_time = 0
     fps_display = 0
 
-    game_mode = True
-
     while not stop_event.is_set():
         rgb_frame = get_frame(cap)
         if rgb_frame is None:
@@ -498,16 +596,10 @@ if __name__ == "__main__":
 
         gesture.check_gestures(points)
 
-        if game_mode:
-            # nur beim Übergang offen -> zu springen, nicht dauerhaft
-            if gesture.BNT_L and not last_click:
-                game.jump()
-            last_click = gesture.BNT_L
-
-            # Ducken solange Daumen + Mittelfinger zusammen sind
-            game.duck(gesture.BNT_R or time.time() < key_duck_until)
-
-            game.update()
+        if gesture.gesture_controll:
+            gesture.controll_mouse(mouse)
+        else:
+            game_mode(game, last_click)
 
         canvas = np.zeros((1440, 2560, 3), dtype="uint8")  # y, x
         # canvas = np.zeros((1600, 2560, 3), dtype="uint8")  # y, x

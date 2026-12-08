@@ -303,7 +303,9 @@ class RunnerGame:
                     w, h = sprite_size(TREE_BIG)
                 else:
                     w, h = sprite_size(TREE_SMALL)
-                self.obstacles.append({"x": WIDTH, "y": GROUND_Y - h, "type": tree_type})
+                self.obstacles.append(
+                    {"x": WIDTH, "y": GROUND_Y - h, "type": tree_type}
+                )
 
             self.next_spawn = random.uniform(1.4, 2.8)
 
@@ -314,7 +316,9 @@ class RunnerGame:
         dino_left = DINO_X + HITBOX_MARGIN
         dino_right = DINO_X + dino_w - HITBOX_MARGIN
         dino_bottom = self.dino_y + DINO_H - HITBOX_MARGIN
-        dino_top = self.dino_y + DINO_H - dino_h + HITBOX_MARGIN  # beim Ducken ist er kleiner
+        dino_top = (
+            self.dino_y + DINO_H - dino_h + HITBOX_MARGIN
+        )  # beim Ducken ist er kleiner
 
         for obs in self.obstacles:
             w, h = sprite_size(self.get_obstacle_sprite(obs))
@@ -361,14 +365,34 @@ class RunnerGame:
         draw = ImageDraw.Draw(pil_img)
 
         draw.text((15, 10), f"Score: {int(self.score)}", font=font, fill=TEXT_COLOR)
-        draw.text((WIDTH - 15, 10), f"Best: {self.highscore}", font=font, fill=TEXT_COLOR, anchor="ra")
+        draw.text(
+            (WIDTH - 15, 10),
+            f"Best: {self.highscore}",
+            font=font,
+            fill=TEXT_COLOR,
+            anchor="ra",
+        )
 
         center = (WIDTH // 2, 100)
         if not self.started:
-            draw.text(center, "Pinch zum Starten", font=font, fill=DINO_COLOR, anchor="mm")
-            draw.text((WIDTH // 2, 140), "Daumen+Mittelfinger = Ducken", font=font, fill=TEXT_COLOR, anchor="mm")
+            draw.text(
+                center, "Pinch zum Starten", font=font, fill=DINO_COLOR, anchor="mm"
+            )
+            draw.text(
+                (WIDTH // 2, 140),
+                "Daumen+Mittelfinger = Ducken",
+                font=font,
+                fill=TEXT_COLOR,
+                anchor="mm",
+            )
         elif self.game_over:
             draw.text(center, "GAME OVER", font=font, fill=GAME_OVER_COLOR, anchor="mm")
-            draw.text((WIDTH // 2, 140), "Pinch = Neustart", font=font, fill=TEXT_COLOR, anchor="mm")
+            draw.text(
+                (WIDTH // 2, 140),
+                "Pinch = Neustart",
+                font=font,
+                fill=TEXT_COLOR,
+                anchor="mm",
+            )
 
         return np.array(pil_img)
