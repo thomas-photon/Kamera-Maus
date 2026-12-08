@@ -1,7 +1,0 @@
-README.md
-pyproject.toml
-src/Kamera_Maus.egg-info/PKG-INFO
-src/Kamera_Maus.egg-info/SOURCES.txt
-src/Kamera_Maus.egg-info/dependency_links.txt
-src/Kamera_Maus.egg-info/requires.txt
-src/Kamera_Maus.egg-info/top_level.txt
