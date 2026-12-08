@@ -12,7 +12,9 @@
 # ==============================================================================
 
 import os
+import signal
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -39,6 +41,8 @@ connections = [
 ]
 # fmt: on
 
+stop_event = threading.Event()
+
 # Fenster-Layout (wird im Vollbild auf den Bildschirm skaliert)
 # links: GUI oben, Kamerabild darunter | rechts: Spiel
 WINDOW_W = 1920
@@ -58,12 +62,11 @@ RESET_BUTTON = (20, 535, 380, 585)
 DEFAULT_THRESHOLD_ON = 0.35
 DEFAULT_THRESHOLD_OFF = 0.55
 
-# Bildbreite für die Handerkennung, kleiner = schneller
-DETECTION_WIDTH = 640
-
 font_normal: ImageFont.FreeTypeFont
 font_title: ImageFont.FreeTypeFont
 
+def handle_sigterm(signum, frame):
+    stop_event.set()
 
 def init_font():
     global font_normal, font_title
@@ -140,13 +143,8 @@ def get_frame(cap):
 def hand_detection(rgb_frame):
     height, width, _ = rgb_frame.shape
 
-    # Für die Erkennung reicht ein kleines Bild, das spart viel Zeit.
-    # Die Landmarks sind normiert (0..1), daher passen sie trotzdem aufs grosse Bild.
-    scale = DETECTION_WIDTH / width
-    small = cv2.resize(rgb_frame, (DETECTION_WIDTH, int(height * scale)))
-
     # MediaPipe Image erstellen
-    mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=small)
+    mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb_frame)
 
     # Hand erkennen (im VIDEO Modus braucht es einen Zeitstempel in ms)
     timestamp_ms = int(time.monotonic() * 1000)
@@ -183,6 +181,11 @@ class Gesture_controll:
         self.dist_left = 0
         self.dist_right = 0
 
+        self.fist_threshold_ON = 0.55
+        self.fist_threshold_OFF = 0.70
+        self.fist_ratio = 0
+        self.is_fist = False
+
         # relative Thresholds
         self.reset_thresholds()
 
@@ -201,9 +204,33 @@ class Gesture_controll:
 
         hand_size = np.linalg.norm(pts[9] - pts[0])
 
+        self.pos_x, self.pos_y = pts[8]
+
         # normalisierte Fingerabstände
         self.dist_left = np.linalg.norm(pts[8] - pts[4]) / hand_size
         self.dist_right = np.linalg.norm(pts[12] - pts[4]) / hand_size
+
+        # Faust-Erkennung (Zeige-, Mittel-, Ring-, Kleinfinger zur Handfläche eingeklappt)
+        fingertip_indices = (8, 12, 16, 20)
+        palm_center = (pts[0] + pts[9]) * 0.5
+        dist_fists = []
+        for idx in fingertip_indices:
+            dist_fists.append(np.linalg.norm(pts[idx] - palm_center) / hand_size)
+        self.fist_ratio = np.mean(dist_fists)
+
+        if not self.is_fist and self.fist_ratio < self.fist_threshold_ON:
+            self.is_fist = True
+            if DEBUG_OUT:
+                print("Faust erkannt")
+        elif self.is_fist and self.fist_ratio > self.fist_threshold_OFF:
+            self.is_fist = False
+            if DEBUG_OUT:
+                print("Hand geöffnet")
+
+        # wenn eine faust gemacht wird sollen keine finger detekeirt werden
+        # da eh beide True wären
+        if self.is_fist:
+            return
 
         # Linksklick
         if not self.BNT_L and self.dist_left < self.click_threshold_ON:
@@ -223,11 +250,7 @@ class Gesture_controll:
         elif self.BNT_R and self.dist_right > self.click_threshold_OFF:
             self.BNT_R = False
 
-        self.pos_x, self.pos_y = pts[8]
-
     def reset_stats(self):
-        # self.pos_x = 0
-        # self.pos_y = 0
         self.dist_left = 0
         self.dist_right = 0
 
@@ -324,10 +347,15 @@ def on_mouse(event, x, y, flags, gesture):
         else:
             gesture.click_threshold_OFF = value
 
+def draw_active_indicator(canvas, pos_x, state):
+    if state:
+        cv2.circle(canvas, (pos_x, 250), 20, (0, 200, 200), -1)
+    else:
+        cv2.circle(canvas, (pos_x, 250), 20, (0, 200, 200), 5)
 
 def draw_gui(gesture: Gesture_controll, fps: int):
     """return a 600x400 px info box"""
-    background = np.zeros((600, 400, 3), dtype="uint8")  # y, x
+    background = np.zeros((900, 600, 3), dtype="uint8")  # y, x
     background[:, :] = (18, 18, 18)
 
     pil_img = Image.fromarray(background)
@@ -349,6 +377,12 @@ def draw_gui(gesture: Gesture_controll, fps: int):
         font=font_normal,
         fill=(277, 277, 277),
     )
+    draw.text(
+        (380, 180),
+        f"f: {gesture.fist_ratio:.2f}",
+        font=font_normal,
+        fill=(277, 277, 277),
+    )
 
     # Reset-Button
     draw.rectangle(RESET_BUTTON, outline=(150, 150, 150), width=3)
@@ -362,46 +396,58 @@ def draw_gui(gesture: Gesture_controll, fps: int):
 
     gui_add_slider(background, 50, gesture, gesture.dist_left)
     gui_add_slider(background, 250, gesture, gesture.dist_right)
+    gui_add_slider(background, 450, gesture, gesture.fist_ratio)
 
-    if gesture.BNT_L:
-        cv2.circle(background, (50, 250), 20, (0, 200, 200), -1)
-    else:
-        cv2.circle(background, (50, 250), 20, (0, 200, 200), 5)
-
-    if gesture.BNT_R:
-        cv2.circle(background, (250, 250), 20, (0, 200, 200), -1)
-    else:
-        cv2.circle(background, (250, 250), 20, (0, 200, 200), 5)
+    draw_active_indicator(background, 50, gesture.BNT_L)
+    draw_active_indicator(background, 250, gesture.BNT_R)
+    draw_active_indicator(background, 450, gesture.is_fist)
 
     return background
 
-def controll_windows():
-    # Bildschirmgrösse holen
-    screen_width, screen_height = pyautogui.size()
+def prosses_useriput_key(gesture, game):
+    key = cv2.waitKey(1) & 0xFF
+    match chr(key):
+        case "q":
+            stop_event.set()
+        case "r":
+            gesture.reset_thresholds()
+        case " " | "w":
+            game.jump()
+        case "s":
+            return time.time() + 0.3
+        case "j":
+            gesture.click_threshold_OFF += 0.1
+        case "k":
+            gesture.click_threshold_OFF -= 0.1
+        case "h":
+            gesture.click_threshold_ON -= 0.1
+        case "l":
+            gesture.click_threshold_ON += 0.1
 
-    # Zeigefingerspitze = Landmark 8
-    index_x, index_y = points[8]
-    print(index_x, index_y)
-
-    # Kamerakoordinaten auf Bildschirmkoordinaten umrechnen
-    mouse_x = int(index_x / width * screen_width)
-    mouse_y = int(index_y / height * screen_height)
-
-    # Maus bewegen
-    pyautogui.moveTo(mouse_x, mouse_y)
-
+    gesture.click_threshold_ON = max(0, gesture.click_threshold_ON)
+    gesture.click_threshold_OFF = max(
+            gesture.click_threshold_ON, gesture.click_threshold_OFF
+            )
+    gesture.click_threshold_OFF = min(3, gesture.click_threshold_OFF)
+    gesture.click_threshold_ON = min(
+            gesture.click_threshold_ON, gesture.click_threshold_OFF
+            )
+    return 0
 
 if __name__ == "__main__":
     if os.name == "nt":
-        # print("Windows")
-        import pyautogui
+        print("Windows")
+        # import pyautogui
 
     else:
-        # print("linux")
+        print("linux")
         # import evdev
         # from evdev import ecodes as e
 
         os.environ["QT_QPA_PLATFORM"] = "xcb"  # notwendig für mediapipe auf Linux
+
+    signal.signal(signal.SIGTERM, handle_sigterm)
+    signal.signal(signal.SIGINT, handle_sigterm)
 
     WINDOW_W, WINDOW_H = get_bg_size()
 
@@ -430,7 +476,9 @@ if __name__ == "__main__":
     fps_time = 0
     fps_display = 0
 
-    while True:
+    game_mode = True
+
+    while not stop_event.is_set():
         rgb_frame = get_frame(cap)
         if rgb_frame is None:
             continue
@@ -439,22 +487,23 @@ if __name__ == "__main__":
 
         gesture.check_gestures(points)
 
-        # nur beim Übergang offen -> zu springen, nicht dauerhaft
-        if gesture.BNT_L and not last_click:
-            game.jump()
-        last_click = gesture.BNT_L
+        if game_mode:
+            # nur beim Übergang offen -> zu springen, nicht dauerhaft
+            if gesture.BNT_L and not last_click:
+                game.jump()
+            last_click = gesture.BNT_L
 
-        # Ducken solange Daumen + Mittelfinger zusammen sind
-        game.duck(gesture.BNT_R or time.time() < key_duck_until)
+            # Ducken solange Daumen + Mittelfinger zusammen sind
+            game.duck(gesture.BNT_R or time.time() < key_duck_until)
 
-        game.update()
+            game.update()
 
         canvas = np.zeros((1440, 2560, 3), dtype="uint8")  # y, x
         # canvas = np.zeros((1600, 2560, 3), dtype="uint8")  # y, x
         canvas[:, :] = BG_COLOR
 
         gui = draw_gui(gesture, fps_display)
-        canvas[0:900, 0:600] = cv2.resize(gui, (600, 900))
+        canvas[0:900, 0:600] = gui
 
         # cam target 1920x1080
         fhd_frame = cv2.resize(cam_frame, (1920, 1080))
@@ -469,34 +518,7 @@ if __name__ == "__main__":
         frame = cv2.cvtColor(canvas, cv2.COLOR_RGB2BGR)
 
         cv2.imshow(window_name, frame)
-
-        key = cv2.waitKey(1) & 0xFF
-        match chr(key):
-            case "q":
-                break
-            case "r":
-                gesture.reset_thresholds()
-            case " ":
-                game.jump()
-            case "s":
-                key_duck_until = time.time() + 0.5
-            case "j":
-                gesture.click_threshold_OFF += 0.1
-            case "k":
-                gesture.click_threshold_OFF -= 0.1
-            case "h":
-                gesture.click_threshold_ON -= 0.1
-            case "l":
-                gesture.click_threshold_ON += 0.1
-
-        gesture.click_threshold_ON = max(0, gesture.click_threshold_ON)
-        gesture.click_threshold_OFF = max(
-            gesture.click_threshold_ON, gesture.click_threshold_OFF
-        )
-        gesture.click_threshold_OFF = min(3, gesture.click_threshold_OFF)
-        gesture.click_threshold_ON = min(
-            gesture.click_threshold_ON, gesture.click_threshold_OFF
-        )
+        key_duck_until = prosses_useriput_key(gesture, game)
 
         fps += 1
         if (time.time() - fps_time) > 1:

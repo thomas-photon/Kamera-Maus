@@ -1,5 +1,6 @@
-*.egg-info
+*.egg-info*
 .gitignore
-Kamera_Maus.egg-info*
+.ruff_cache
+.venv
 __pycache__
 notes.md
