@@ -65,8 +65,10 @@ DEFAULT_THRESHOLD_OFF = 0.55
 font_normal: ImageFont.FreeTypeFont
 font_title: ImageFont.FreeTypeFont
 
+
 def handle_sigterm(signum, frame):
     stop_event.set()
+
 
 def init_font():
     global font_normal, font_title
@@ -154,7 +156,6 @@ def hand_detection(rgb_frame):
     # Wenn eine Hand erkannt wurde
     if result.hand_landmarks:
         for hand_landmarks in result.hand_landmarks:
-
             for landmark in hand_landmarks:
                 x = int(landmark.x * width)
                 y = int(landmark.y * height)
@@ -269,6 +270,7 @@ def get_cam_num():
         print("Keine gültige cap!")
         sys.exit(1)
 
+
 def get_bg_size():
     try:
         print("Wähle die Monitor grösse:")
@@ -282,11 +284,12 @@ def get_bg_size():
                 return (1920, 1080)
             case "2":
                 return (2560, 1440)
-            case _: # fallback bei falschem input
+            case _:  # fallback bei falschem input
                 return (1920, 1080)
 
     except KeyboardInterrupt:
         sys.exit(1)
+
 
 def value_to_slider_y(value):
     return int(SLIDER_TOP + (SLIDER_BOTTOM - SLIDER_TOP) / SLIDER_MAX * value)
@@ -347,11 +350,13 @@ def on_mouse(event, x, y, flags, gesture):
         else:
             gesture.click_threshold_OFF = value
 
+
 def draw_active_indicator(canvas, pos_x, state):
     if state:
         cv2.circle(canvas, (pos_x, 250), 20, (0, 200, 200), -1)
     else:
         cv2.circle(canvas, (pos_x, 250), 20, (0, 200, 200), 5)
+
 
 def draw_gui(gesture: Gesture_controll, fps: int):
     """return a 600x400 px info box"""
@@ -390,7 +395,9 @@ def draw_gui(gesture: Gesture_controll, fps: int):
         (RESET_BUTTON[0] + RESET_BUTTON[2]) // 2,
         (RESET_BUTTON[1] + RESET_BUTTON[3]) // 2,
     )
-    draw.text(button_center, "Reset (r)", font=font_normal, fill=(230, 230, 230), anchor="mm")
+    draw.text(
+        button_center, "Reset (r)", font=font_normal, fill=(230, 230, 230), anchor="mm"
+    )
 
     background[:] = pil_img
 
@@ -403,6 +410,7 @@ def draw_gui(gesture: Gesture_controll, fps: int):
     draw_active_indicator(background, 450, gesture.is_fist)
 
     return background
+
 
 def prosses_useriput_key(gesture, game):
     key = cv2.waitKey(1) & 0xFF
@@ -426,13 +434,14 @@ def prosses_useriput_key(gesture, game):
 
     gesture.click_threshold_ON = max(0, gesture.click_threshold_ON)
     gesture.click_threshold_OFF = max(
-            gesture.click_threshold_ON, gesture.click_threshold_OFF
-            )
+        gesture.click_threshold_ON, gesture.click_threshold_OFF
+    )
     gesture.click_threshold_OFF = min(3, gesture.click_threshold_OFF)
     gesture.click_threshold_ON = min(
-            gesture.click_threshold_ON, gesture.click_threshold_OFF
-            )
+        gesture.click_threshold_ON, gesture.click_threshold_OFF
+    )
     return 0
+
 
 if __name__ == "__main__":
     if os.name == "nt":
@@ -462,7 +471,9 @@ if __name__ == "__main__":
     gesture = Gesture_controll()
     game = RunnerGame()
     last_click = False  # für Flankenerkennung beim Springen
-    key_duck_until = 0  # Ducken per Taste "s" (hält kurz an, da OpenCV kein Loslassen kennt)
+    key_duck_until = (
+        0  # Ducken per Taste "s" (hält kurz an, da OpenCV kein Loslassen kennt)
+    )
 
     init_font()
 
@@ -513,7 +524,6 @@ if __name__ == "__main__":
         game_img = game.draw(font_normal)
         game_img = cv2.resize(game_img, (2560, 360), interpolation=cv2.INTER_NEAREST)
         canvas[1080:1440, 0:2560] = game_img
-
 
         frame = cv2.cvtColor(canvas, cv2.COLOR_RGB2BGR)
 
