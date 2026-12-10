@@ -17,7 +17,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "ruff>=0.2.0",
-    "pyrefly",
+    "pyrefly>=1.4.1",
 ]
 
 [tool.setuptools.packages.find]
