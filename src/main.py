@@ -508,7 +508,11 @@ def prosses_useriput_key(gesture, game):
         case " " | "w":
             game.jump()
         case "s":
-            return time.time() + 0.3
+            game.duck_delay(0.3)
+        case "d":
+            game.glide_delay(0.8)
+        case "e":
+            game.mega_jump()
         case "j":
             gesture.click_threshold_OFF += 0.1
         case "k":
@@ -528,18 +532,32 @@ def prosses_useriput_key(gesture, game):
     gesture.click_threshold_ON = min(
         gesture.click_threshold_ON, gesture.click_threshold_OFF
     )
-    return 0
 
-def game_mode(game, last_click):
+
+def game_mode(game, last_click, last_fist):
+    # bei einer Faust werden die Pinch-Buttons nicht mehr aktualisiert
+    # (bleiben auf dem alten Wert) -> im Spiel dann ignorieren
+    fist = gesture.is_fist
+    left = gesture.BNT_L and not fist
+    right = gesture.BNT_R and not fist
+
     # nur beim Übergang offen -> zu springen, nicht dauerhaft
-    if gesture.BNT_L and not last_click:
+    if left and not last_click:
         game.jump()
-    last_click = gesture.BNT_L
 
-    # Ducken solange Daumen + Mittelfinger zusammen sind
-    game.duck(gesture.BNT_R or time.time() < key_duck_until)
+    # Faust ballen = Megasprung (auch nur beim Übergang)
+    if fist and not last_fist:
+        game.mega_jump()
+
+    # beide Finger gleichzeitig = gleiten (oder Taste "d")
+    both = left and right
+    game.glide(both)
+
+    # Ducken solange Daumen + Mittelfinger zusammen sind (oder Taste "s" kurz gedrückt)
+    game.duck(right and not both)
 
     game.update()
+    return left, fist
 
 if __name__ == "__main__":
     if os.name == "nt":
@@ -572,8 +590,7 @@ if __name__ == "__main__":
     gesture = Gesture_controll()
     game = RunnerGame()
     last_click = False  # für Flankenerkennung beim Springen
-    # Ducken per Taste "s" (hält kurz an, da OpenCV kein Loslassen kennt)
-    key_duck_until = 0
+    last_fist = False  # für Flankenerkennung beim Megasprung
 
     init_font()
 
@@ -599,7 +616,7 @@ if __name__ == "__main__":
         if gesture.gesture_controll:
             gesture.controll_mouse(mouse)
         else:
-            game_mode(game, last_click)
+            last_click, last_fist = game_mode(game, last_click, last_fist)
 
         canvas = np.zeros((1440, 2560, 3), dtype="uint8")  # y, x
         # canvas = np.zeros((1600, 2560, 3), dtype="uint8")  # y, x
@@ -620,7 +637,7 @@ if __name__ == "__main__":
         frame = cv2.cvtColor(canvas, cv2.COLOR_RGB2BGR)
 
         cv2.imshow(window_name, frame)
-        key_duck_until = prosses_useriput_key(gesture, game)
+        prosses_useriput_key(gesture, game)
 
         fps += 1
         if (time.time() - fps_time) > 1:
