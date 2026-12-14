@@ -19,32 +19,19 @@ import time
 from pathlib import Path
 
 import cv2
-import mediapipe as mp
 import numpy as np
-from mediapipe.tasks import python
-from mediapipe.tasks.python import vision
 from PIL import Image, ImageDraw, ImageFont
 
+from computer_vision import FrameGrabber, MediaPipe
 from game import RunnerGame
+from gesture_controll import Gesture_controll
 
 DEBUG_OUT = True
-
-# fmt: off
-# Verbindungen zwischen den 21 Handpunkten
-connections = [
-    (0, 1),   (1, 2),   (2, 3),   (3, 4),    # Daumen
-    (0, 5),   (5, 6),   (6, 7),   (7, 8),    # Zeigefinger
-    (5, 9),   (9, 10),  (10, 11), (11, 12),  # Mittelfinger
-    (9, 13),  (13, 14), (14, 15), (15, 16),  # Ringfinger
-    (13, 17), (17, 18), (18, 19), (19, 20),  # Kleiner Finger
-    (0, 17),  # Handkante
-]
-# fmt: on
 
 stop_event = threading.Event()
 
 # Fenster-Layout (wird im Vollbild auf den Bildschirm skaliert)
-# links: GUI oben, Kamerabild darunter | rechts: Spiel
+# links: GUI oben, Game darunter | rechts: Kamerabild
 WINDOW_W = 1920
 WINDOW_H = 1080
 BG_COLOR = (18, 18, 18)
@@ -58,19 +45,13 @@ SLIDER_MAX = 3  # Wert ganz unten am Slider
 # Reset-Button unter den Slidern (x1, y1, x2, y2)
 RESET_BUTTON = (20, 535, 580, 585)
 
-# Standardwerte für die Schwellen
-DEFAULT_THRESHOLD_ON = 0.35
-DEFAULT_THRESHOLD_OFF = 0.55
-
-# Maus
-DEADZONE: float = 2.0
-
 font_normal: ImageFont.FreeTypeFont
 font_title: ImageFont.FreeTypeFont
 
 
 def handle_sigterm(signum, frame):
     stop_event.set()
+
 
 def get_cam_num():
     try:
@@ -93,19 +74,20 @@ def get_bg_size():
         print("1: 1920x1080")
         print("2: 2560x1440")
         print("3: 2560x1600")
-        user_input = input("Bitte Auflösung auswählen (Default = 2): ")
+        user_input = input("Bitte Auflösung auswählen (Default = 3): ")
         match user_input:
-            case "" | "2":
-                return (2560, 1440)
             case "1":
                 return (1920, 1080)
-            case "3":
+            case "2":
+                return (2560, 1440)
+            case "" | "3":
                 return (2560, 1600)
             case _:  # fallback bei falschem input
                 return (1920, 1080)
 
     except KeyboardInterrupt:
         sys.exit(1)
+
 
 def get_render_device():
     try:
@@ -115,7 +97,6 @@ def get_render_device():
 
     except KeyboardInterrupt:
         sys.exit(1)
-
 
 
 def init_font():
@@ -129,268 +110,6 @@ def init_font():
     except OSError:
         font_normal = ImageFont.load_default()
         font_title = ImageFont.load_default()
-
-
-def init_model(cpu_render):
-    # Modellpfad
-    script_dir = Path(__file__).resolve().parent.parent
-    model_path = str(script_dir / "assets" / "models" / "hand_landmarker.task")
-
-    # MediaPipe Optionen
-    if cpu_render:
-        base_options = python.BaseOptions(
-            model_asset_path=model_path,
-            delegate=python.BaseOptions.Delegate.CPU
-        )
-    else:
-        base_options = python.BaseOptions(
-            model_asset_path=model_path,
-            delegate=python.BaseOptions.Delegate.GPU
-        )
-
-    options = vision.HandLandmarkerOptions(
-        base_options=base_options,
-        running_mode=vision.RunningMode.VIDEO,  # nutzt Tracking zwischen Frames -> schneller
-        num_hands=1,
-        min_hand_detection_confidence=0.5,
-        min_hand_presence_confidence=0.5,
-        min_tracking_confidence=0.5,
-    )
-
-    # Hand Landmarker erstellen
-    landmarker = vision.HandLandmarker.create_from_options(options)
-    return landmarker
-
-
-
-class FrameGrabber:
-    def __init__(self, cam_num: int) -> None:
-        self._lock = threading.Lock()
-        self._frame = None
-        self._frame_id = 0
-        self._ret = False
-        self._stopped = False
-        self._thread = threading.Thread(target=self._loop, daemon=True)
-
-        # Kamera öffnen
-        self._cap = cv2.VideoCapture(cam_num)
-
-        if not self._cap.isOpened():
-            print(f"\nKamera {cam_num} konnte nicht geöffnet werden.")
-            sys.exit(1)
-
-        self._cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
-        self._cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1920)
-        self._cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 1080)  # 720p für 16:9
-        self._cap.set(cv2.CAP_PROP_FPS, 30)
-
-        if DEBUG_OUT:
-            width = self._cap.get(cv2.CAP_PROP_FRAME_WIDTH)
-            height = self._cap.get(cv2.CAP_PROP_FRAME_HEIGHT)
-            fps = self._cap.get(cv2.CAP_PROP_FPS)
-            print(f"Auflösung: {width}x{height} bei {fps} FPS")
-
-        self.start()
-
-    def __del__(self):
-        self._cap.release()
-
-
-    def start(self):
-        self._thread.start()
-
-    def _loop(self) -> None:
-        while not self._stopped:
-            ret, frame = self._cap.read()
-            with self._lock:
-                self._ret = ret
-                if ret:
-                    self._frame = frame
-                    self._frame_id += 1
-
-    def read_latest(self):
-        with self._lock:
-            return self._ret, self._frame, self._frame_id
-
-    def stop(self) -> None:
-        self._stopped = True
-        self._thread.join(timeout=1.0)
-
-def get_rgb_frame(frame):
-    # Bild spiegeln
-    frame = cv2.flip(frame, 1)
-
-    # OpenCV verwendet BGR, MediaPipe braucht RGB
-    rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-    return rgb_frame
-
-
-def hand_detection(rgb_frame):
-    height, width, _ = rgb_frame.shape
-
-    # MediaPipe Image erstellen
-    mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb_frame)
-
-    # Hand erkennen (im VIDEO Modus braucht es einen Zeitstempel in ms)
-    timestamp_ms = int(time.monotonic() * 1000)
-    result = landmarker.detect_for_video(mp_image, timestamp_ms)
-    points = []  # Landmark-Koordinaten
-
-    # Wenn eine Hand erkannt wurde
-    if result.hand_landmarks:
-        for hand_landmarks in result.hand_landmarks:
-            for landmark in hand_landmarks:
-                x = int(landmark.x * width)
-                y = int(landmark.y * height)
-
-                points.append((x, y))
-
-            # Linien zeichnen
-            for start, end in connections:
-                cv2.line(rgb_frame, points[start], points[end], (255, 0, 0), 2)
-
-            # Punkte zeichnen
-            for x, y in points:
-                cv2.circle(rgb_frame, (x, y), 5, (0, 255, 0), -1)
-
-    return rgb_frame, points
-
-
-class Gesture_controll:
-    def __init__(self):
-        self.gesture_controll = True  # if true game disabled
-        self.BNT_R = False
-        self.BNT_L = False
-        self.BNT_R_old = False
-        self.BNT_L_old = False
-        self.pos_x = 0
-        self.pos_y = 0
-        self.pos_x_old = 0
-        self.pos_y_old = 0
-        self.dist_left = 0
-        self.dist_right = 0
-
-        self.fist_threshold_ON = 0.3
-        self.fist_threshold_OFF = 0.40
-        self.fist_ratio = 0
-        self.is_fist = False
-
-        # relative Thresholds
-        self.reset_thresholds()
-
-    def reset_thresholds(self):
-        self.click_threshold_ON = DEFAULT_THRESHOLD_ON
-        self.click_threshold_OFF = DEFAULT_THRESHOLD_OFF
-
-    def _reset_stats(self):
-        self.dist_left = 0
-        self.dist_right = 0
-        self.fist_ratio = 0
-
-    def _calc_hand_dist(self, points):
-        """try to detect a hand and calc the distanz between the fingers.
-        returns True if a hand was detectet"""
-        pts = np.array(points, dtype=float)
-
-        if len(pts) < 21:
-            self.BNT_L = False
-            self.BNT_R = False
-            self._reset_stats()
-            return False
-
-        hand_size = np.linalg.norm(pts[9] - pts[0])
-
-        # self.pos_x, self.pos_y = pts[8]
-        self.pos_x, self.pos_y = np.mean(pts, axis=0)
-
-        # normalisierte Fingerabstände
-        self.dist_left = np.linalg.norm(pts[8] - pts[4]) / hand_size
-        self.dist_right = np.linalg.norm(pts[12] - pts[4]) / hand_size
-
-        # Faust-Erkennung (Zeige-, Mittel-, Ring-, Kleinfinger zur Handfläche eingeklappt)
-        fingertip_indices = (8, 12, 16, 20)
-        # fingertip_indices = (16, 20)
-        palm_center = (pts[0] + pts[9]) * 0.5
-        dist_fists = []
-        for idx in fingertip_indices:
-            dist_fists.append(np.linalg.norm(pts[idx] - palm_center) / hand_size)
-        self.fist_ratio = np.mean(dist_fists)
-
-        return True
-
-    def _check_clicks(self):
-        """detect fist, left or right click"""
-        if not self.is_fist and self.fist_ratio < self.fist_threshold_ON:
-            self.is_fist = True
-            if DEBUG_OUT:
-                print("Faust erkannt")
-        elif self.is_fist and self.fist_ratio > self.fist_threshold_OFF:
-            self.is_fist = False
-            if DEBUG_OUT:
-                print("Hand geöffnet")
-
-        # wenn eine faust gemacht wird sollen keine finger detekeirt werden
-        # da eh beide True wären
-        if self.is_fist:
-            return
-
-        # Linksklick
-        if not self.BNT_L and self.dist_left < self.click_threshold_ON:
-            self.BNT_L = True
-            if DEBUG_OUT:
-                print("Linksklick")
-
-        elif self.BNT_L and self.dist_left > self.click_threshold_OFF:
-            self.BNT_L = False
-
-        # Rechtsklick
-        if not self.BNT_R and self.dist_right < self.click_threshold_ON:
-            self.BNT_R = True
-            if DEBUG_OUT:
-                print("Rechtsklick")
-
-        elif self.BNT_R and self.dist_right > self.click_threshold_OFF:
-            self.BNT_R = False
-
-
-    def check_gestures(self, points):
-        found_hand = self._calc_hand_dist(points)
-        if not found_hand:
-            return
-
-        self._check_clicks()
-
-    def _calc_mouse_move(self, p_ist, p_old) -> float:
-        delta = p_ist - p_old
-
-        if abs(delta) <= DEADZONE:
-            return 0.0
-
-        return delta
-
-    def controll_mouse(self, mouse):
-        if self.is_fist:
-            delta_x = self._calc_mouse_move(self.pos_x, self.pos_x_old)
-            delta_y = self._calc_mouse_move(self.pos_y, self.pos_y_old)
-
-            mouse.move_mouse(delta_x, delta_y)
-            self.pos_x_old = self.pos_x
-            self.pos_y_old = self.pos_y
-        else:
-            self.pos_x_old = self.pos_x
-            self.pos_y_old = self.pos_y
-
-        if self.BNT_L and not self.BNT_L_old:
-            threading.Thread(target=mouse.click_left, daemon=True).start()
-            self.BNT_L_old = True
-        elif not self.BNT_L:
-            self.BNT_L_old = False
-
-        if self.BNT_R and not self.BNT_R_old:
-            threading.Thread(target=mouse.click_right, daemon=True).start()
-            self.BNT_R_old = True
-        elif not self.BNT_R:
-            self.BNT_R_old = False
 
 
 def value_to_slider_y(value):
@@ -462,7 +181,7 @@ def draw_active_indicator(canvas, pos_x, state):
 
 def draw_gui(gesture: Gesture_controll, fps: int):
     """return a 600x400 px info box"""
-    background = np.zeros((900, 600, 3), dtype="uint8")  # y, x
+    background = np.zeros((1200, 600, 3), dtype="uint8")  # y, x
     background[:, :] = (18, 18, 18)
 
     pil_img = Image.fromarray(background)
@@ -506,8 +225,17 @@ def draw_gui(gesture: Gesture_controll, fps: int):
     else:
         text = ["Mode: Gamemodus"]
 
-    text.extend(["Steuerung:", "g: Wechsle Maus / Game Modus",
-            "r: reset Schieber", "' ', w: Springen", "s: Ducken", "e: Gleiten"])
+    text.extend(
+        [
+            "Steuerung:",
+            "g: Wechsle Maus / Game Modus",
+            "r: reset Schieber",
+            "' ', w: Springen",
+            "d: Gleiten",
+            "e: Megasprung",
+            "s: Ducken",
+        ]
+    )
     for n, i in enumerate(text):
         draw.text((20, 600 + n * 40), i, font=font_normal, fill=(230, 230, 230))
 
@@ -585,6 +313,7 @@ def game_mode(game, last_click, last_fist):
     game.update()
     return left, fist
 
+
 if __name__ == "__main__":
     if os.name == "nt":
         print("OS: Windows")
@@ -610,9 +339,8 @@ if __name__ == "__main__":
     print(f"Gewählte Kamera: {cam_num}")
 
     # Kamera und Modell initialisieren
-    # cap = init_cam(cam_num)
     frame_grabber = FrameGrabber(cam_num)
-    landmarker = init_model(cpu_render)
+    media_pipe = MediaPipe(cpu_render)
 
     gesture = Gesture_controll()
     game = RunnerGame()
@@ -649,9 +377,9 @@ if __name__ == "__main__":
             time.sleep(0.01)
             continue
         last_frame_id = frame_id
-        rgb_frame = get_rgb_frame(bgr_frame)
+        rgb_frame = media_pipe.get_rgb_frame(bgr_frame)
 
-        cam_frame, points = hand_detection(rgb_frame)
+        cam_frame, points = media_pipe.hand_detection(rgb_frame)
 
         gesture.check_gestures(points)
 
@@ -661,7 +389,7 @@ if __name__ == "__main__":
             last_click, last_fist = game_mode(game, last_click, last_fist)
 
         gui = draw_gui(gesture, fps_display)
-        canvas[0:900, 0:600] = gui
+        canvas[0:1200, 0:600] = gui
 
         # cam target 1920x1080
         fhd_frame = cv2.resize(cam_frame, (1920, 1080))
@@ -686,4 +414,3 @@ if __name__ == "__main__":
 
     frame_grabber.stop()
     cv2.destroyAllWindows()
-    landmarker.close()

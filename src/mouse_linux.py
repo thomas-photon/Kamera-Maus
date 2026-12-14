@@ -1,7 +1,8 @@
-import evdev
-from evdev import ecodes as e
 import sys
 import time
+
+import evdev
+from evdev import ecodes as e
 
 MOUSE_CAPABILITIES = {
     e.EV_REL: [e.REL_X, e.REL_Y, e.REL_WHEEL, e.REL_HWHEEL],
