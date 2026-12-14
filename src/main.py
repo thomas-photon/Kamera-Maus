@@ -56,11 +56,14 @@ SLIDER_BOTTOM = 500
 SLIDER_MAX = 3  # Wert ganz unten am Slider
 
 # Reset-Button unter den Slidern (x1, y1, x2, y2)
-RESET_BUTTON = (20, 535, 380, 585)
+RESET_BUTTON = (20, 535, 580, 585)
 
 # Standardwerte für die Schwellen
 DEFAULT_THRESHOLD_ON = 0.35
 DEFAULT_THRESHOLD_OFF = 0.55
+
+# Maus
+DEADZONE: float = 2.0
 
 font_normal: ImageFont.FreeTypeFont
 font_title: ImageFont.FreeTypeFont
@@ -159,35 +162,61 @@ def init_model(cpu_render):
     return landmarker
 
 
-def init_cam(cam_num):
-    # Kamera öffnen
-    cap = cv2.VideoCapture(cam_num)
 
-    if not cap.isOpened():
-        print(f"\nKamera {cam_num} konnte nicht geöffnet werden.")
-        sys.exit(1)
+class FrameGrabber:
+    def __init__(self, cam_num: int) -> None:
+        self._lock = threading.Lock()
+        self._frame = None
+        self._frame_id = 0
+        self._ret = False
+        self._stopped = False
+        self._thread = threading.Thread(target=self._loop, daemon=True)
 
-    cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
-    cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1920)
-    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 1080)  # 720p für 16:9
-    cap.set(cv2.CAP_PROP_FPS, 30)
+        # Kamera öffnen
+        self._cap = cv2.VideoCapture(cam_num)
 
-    if DEBUG_OUT:
-        width = cap.get(cv2.CAP_PROP_FRAME_WIDTH)
-        height = cap.get(cv2.CAP_PROP_FRAME_HEIGHT)
-        fps = cap.get(cv2.CAP_PROP_FPS)
-        print(f"Auflösung: {width}x{height} bei {fps} FPS")
+        if not self._cap.isOpened():
+            print(f"\nKamera {cam_num} konnte nicht geöffnet werden.")
+            sys.exit(1)
 
-    return cap
+        self._cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+        self._cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1920)
+        self._cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 1080)  # 720p für 16:9
+        self._cap.set(cv2.CAP_PROP_FPS, 30)
+
+        if DEBUG_OUT:
+            width = self._cap.get(cv2.CAP_PROP_FRAME_WIDTH)
+            height = self._cap.get(cv2.CAP_PROP_FRAME_HEIGHT)
+            fps = self._cap.get(cv2.CAP_PROP_FPS)
+            print(f"Auflösung: {width}x{height} bei {fps} FPS")
+
+        self.start()
+
+    def __del__(self):
+        self._cap.release()
 
 
-def get_frame(cap):
-    ret, frame = cap.read()
+    def start(self):
+        self._thread.start()
 
-    if not ret:
-        print("Kamerabild konnte nicht gelesen werden.")
-        return
+    def _loop(self) -> None:
+        while not self._stopped:
+            ret, frame = self._cap.read()
+            with self._lock:
+                self._ret = ret
+                if ret:
+                    self._frame = frame
+                    self._frame_id += 1
 
+    def read_latest(self):
+        with self._lock:
+            return self._ret, self._frame, self._frame_id
+
+    def stop(self) -> None:
+        self._stopped = True
+        self._thread.join(timeout=1.0)
+
+def get_rgb_frame(frame):
     # Bild spiegeln
     frame = cv2.flip(frame, 1)
 
@@ -331,29 +360,18 @@ class Gesture_controll:
 
         self._check_clicks()
 
-    def _accel_mouse(self, delta: float) -> float:
-        deadzone: float = 1.0
-        min_gain: float = 0.2
-        max_gain: float = 0.8
-        scale: float = 20.0
+    def _calc_mouse_move(self, p_ist, p_old) -> float:
+        delta = p_ist - p_old
 
-        mag = abs(delta)
-        if mag <= deadzone:
+        if abs(delta) <= DEADZONE:
             return 0.0
 
-        sign = 1.0 if delta > 0.0 else -1.0
-        # Mausbeschleunigung
-        t = min(1.0, (mag - deadzone) / scale)
-        gain = min_gain + (max_gain - min_gain) * (t**1.5)
-        return sign * mag * gain
+        return delta
 
     def controll_mouse(self, mouse):
         if self.is_fist:
-            delta_x = (self.pos_x - self.pos_x_old)
-            delta_y = (self.pos_y - self.pos_y_old)
-
-            delta_x = self._accel_mouse(delta_x)
-            delta_y = self._accel_mouse(delta_y)
+            delta_x = self._calc_mouse_move(self.pos_x, self.pos_x_old)
+            delta_y = self._calc_mouse_move(self.pos_y, self.pos_y_old)
 
             mouse.move_mouse(delta_x, delta_y)
             self.pos_x_old = self.pos_x
@@ -363,14 +381,12 @@ class Gesture_controll:
             self.pos_y_old = self.pos_y
 
         if self.BNT_L and not self.BNT_L_old:
-            # mouse.click_left()
             threading.Thread(target=mouse.click_left, daemon=True).start()
             self.BNT_L_old = True
         elif not self.BNT_L:
             self.BNT_L_old = False
 
         if self.BNT_R and not self.BNT_R_old:
-            # mouse.click_right()
             threading.Thread(target=mouse.click_right, daemon=True).start()
             self.BNT_R_old = True
         elif not self.BNT_R:
@@ -485,6 +501,16 @@ def draw_gui(gesture: Gesture_controll, fps: int):
         button_center, "Reset (r)", font=font_normal, fill=(230, 230, 230), anchor="mm"
     )
 
+    if gesture.gesture_controll:
+        text = ["Mode: Mausmodus"]
+    else:
+        text = ["Mode: Gamemodus"]
+
+    text.extend(["Steuerung:", "g: Wechsle Maus / Game Modus",
+            "r: reset Schieber", "' ', w: Springen", "s: Ducken", "e: Gleiten"])
+    for n, i in enumerate(text):
+        draw.text((20, 600 + n * 40), i, font=font_normal, fill=(230, 230, 230))
+
     background[:] = pil_img
 
     gui_add_slider(background, 50, gesture, gesture.dist_left)
@@ -561,13 +587,13 @@ def game_mode(game, last_click, last_fist):
 
 if __name__ == "__main__":
     if os.name == "nt":
-        print("Windows")
+        print("OS: Windows")
         from mouse_windows import WindowsMouse
 
         mouse = WindowsMouse()
 
     else:
-        print("linux")
+        print("OS: Linux")
         from mouse_linux import LinuxMouse
 
         mouse = LinuxMouse()
@@ -584,7 +610,8 @@ if __name__ == "__main__":
     print(f"Gewählte Kamera: {cam_num}")
 
     # Kamera und Modell initialisieren
-    cap = init_cam(cam_num)
+    # cap = init_cam(cam_num)
+    frame_grabber = FrameGrabber(cam_num)
     landmarker = init_model(cpu_render)
 
     gesture = Gesture_controll()
@@ -596,18 +623,33 @@ if __name__ == "__main__":
 
     # OpenCV-Fenster und Trackbars erstellen
     window_name = "Kamera-Maus"
-    cv2.namedWindow(window_name, cv2.WINDOW_NORMAL)
-    cv2.setWindowProperty(window_name, cv2.WND_PROP_FULLSCREEN, cv2.WINDOW_FULLSCREEN)
+    cv2.namedWindow(
+        window_name,
+        cv2.WINDOW_NORMAL | cv2.WINDOW_GUI_NORMAL,
+    )
+    cv2.setWindowProperty(
+        window_name,
+        cv2.WND_PROP_FULLSCREEN,
+        cv2.WINDOW_FULLSCREEN,
+    )
     cv2.setMouseCallback(window_name, on_mouse, gesture)
 
     fps = 0
     fps_time = 0
     fps_display = 0
 
+    canvas = np.zeros((1440, 2560, 3), dtype="uint8")  # y, x
+    canvas[:, :] = BG_COLOR
+
+    last_frame_id = 0
+
     while not stop_event.is_set():
-        rgb_frame = get_frame(cap)
-        if rgb_frame is None:
+        ret, bgr_frame, frame_id = frame_grabber.read_latest()
+        if ret and frame_id == last_frame_id:
+            time.sleep(0.01)
             continue
+        last_frame_id = frame_id
+        rgb_frame = get_rgb_frame(bgr_frame)
 
         cam_frame, points = hand_detection(rgb_frame)
 
@@ -617,10 +659,6 @@ if __name__ == "__main__":
             gesture.controll_mouse(mouse)
         else:
             last_click, last_fist = game_mode(game, last_click, last_fist)
-
-        canvas = np.zeros((1440, 2560, 3), dtype="uint8")  # y, x
-        # canvas = np.zeros((1600, 2560, 3), dtype="uint8")  # y, x
-        canvas[:, :] = BG_COLOR
 
         gui = draw_gui(gesture, fps_display)
         canvas[0:900, 0:600] = gui
@@ -635,6 +673,7 @@ if __name__ == "__main__":
         canvas[1080:1440, 0:2560] = game_img
 
         frame = cv2.cvtColor(canvas, cv2.COLOR_RGB2BGR)
+        frame = cv2.resize(frame, (WINDOW_W, WINDOW_H), interpolation=cv2.INTER_NEAREST)
 
         cv2.imshow(window_name, frame)
         prosses_useriput_key(gesture, game)
@@ -645,6 +684,6 @@ if __name__ == "__main__":
             fps = 0
             fps_time = time.time()
 
-    cap.release()
+    frame_grabber.stop()
     cv2.destroyAllWindows()
     landmarker.close()
