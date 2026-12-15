@@ -16,7 +16,7 @@ from PIL import Image, ImageDraw
 # Spielfeld (Pixel)
 WIDTH = 1260
 HEIGHT = 360
-GROUND_Y = 210
+GROUND_Y = HEIGHT - 30  # Boden weit unten -> viel Platz nach oben (Megasprung)
 
 # Farben (RGB)
 BG_COLOR = (18, 18, 18)
