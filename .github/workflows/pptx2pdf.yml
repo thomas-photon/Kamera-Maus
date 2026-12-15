@@ -47,7 +47,7 @@ jobs:
 
       - name: Konvertieren
         run: |
-          mkdir -p pdf
+          mkdir -p praesentation
           find . -name '*.pptx' -not -path './.git/*' | while read -r f; do
             name=$(basename "$f" .pptx)
             key=$(echo "$f$(date +%s)" | md5sum | cut -c1-20)
@@ -58,7 +58,7 @@ jobs:
             echo "$resp"
             url=$(echo "$resp" | jq -r '.fileUrl // empty')
             [ -n "$url" ] || { echo "Konvertierung fehlgeschlagen: $f"; exit 1; }
-            curl -sf "$url" -o "pdf/$name.pdf"
+            curl -sf "$url" -o "praesentation/$name.pdf"
           done
 
       - name: PDF committen und pushen
