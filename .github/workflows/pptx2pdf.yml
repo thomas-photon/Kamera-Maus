@@ -1,4 +1,4 @@
-name: PPTX zu PDF
+name: PPTX zu PDF (OnlyOffice)
 
 on:
   push:
@@ -15,21 +15,35 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: LibreOffice installieren
+      - name: OnlyOffice Document Server starten
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libreoffice-impress fonts-liberation fonts-dejavu
+          docker run -d --name oo --network host \
+            -e JWT_ENABLED=false onlyoffice/documentserver
+          until curl -sf http://localhost/healthcheck | grep -q true; do sleep 5; done
+          docker exec oo sed -i 's/"allowPrivateIPAddress": false/"allowPrivateIPAddress": true/; s/"allowMetaIPAddress": false/"allowMetaIPAddress": true/' /etc/onlyoffice/documentserver/default.json
+          docker exec oo supervisorctl restart all
+          sleep 30
+
+      - name: Dateiserver starten
+        run: python3 -m http.server 8000 &
 
       - name: Konvertieren
         run: |
           mkdir -p pdf
-          find . -name '*.pptx' -not -path './.git/*' -print0 | \
-            xargs -0 -I{} soffice --headless --convert-to pdf --outdir pdf "{}"
+          find . -name '*.pptx' -not -path './.git/*' | while read -r f; do
+            name=$(basename "$f" .pptx)
+            key=$(echo "$f$(date +%s)" | md5sum | cut -c1-20)
+            url=$(curl -s -X POST http://localhost/converter \
+              -H 'Content-Type: application/json' -H 'Accept: application/json' \
+              -d "{\"async\":false,\"filetype\":\"pptx\",\"outputtype\":\"pdf\",\"key\":\"$key\",\"title\":\"$name.pdf\",\"url\":\"http://localhost:8000/${f#./}\"}" \
+              | jq -r '.fileUrl')
+            curl -sf "$url" -o "pdf/$name.pdf"
+          done
 
       - name: PDF committen und pushen
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add pdf/
-          git diff --cached --quiet || git commit -m "PDF automatisch aktualisiert"
+          git diff --cached --quiet || git commit -m "PDF automatisch aktualisiert (OnlyOffice)"
           git push
