@@ -26,7 +26,7 @@ from computer_vision import FrameGrabber, MediaPipe
 from game import RunnerGame
 from gesture_controll import Gesture_controll
 
-DEBUG_OUT = True
+DEBUG_OUT = False
 
 stop_event = threading.Event()
 

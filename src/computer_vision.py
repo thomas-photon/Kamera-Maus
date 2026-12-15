@@ -8,7 +8,7 @@ import mediapipe as mp
 from mediapipe.tasks import python
 from mediapipe.tasks.python import vision
 
-DEBUG_OUT = True
+DEBUG_OUT = False
 
 # fmt: off
 # Verbindungen zwischen den 21 Handpunkten

@@ -2,7 +2,7 @@ import threading
 
 import numpy as np
 
-DEBUG_OUT = True
+DEBUG_OUT = False
 
 # Maus
 DEADZONE: float = 2.0
