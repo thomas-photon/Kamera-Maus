@@ -3,4 +3,5 @@
 .ruff_cache
 .venv
 __pycache__
+imgs_flamegraph
 notes.md
