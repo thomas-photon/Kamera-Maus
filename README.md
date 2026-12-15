@@ -2,6 +2,7 @@
 ## Kamera-Maus
 
 Ziel dieses Projekts ist es, die Maus des PCs mittels Gestensteuerung über eine Kamera zu steuern. Hardware: eine normale Webcam. Als Anwendung gibt es zusätzlich ein eigenes Dino-Spiel, das mit denselben Gesten gespielt wird.
+![Kamera-Maus](img/demo_bild.png)
 
 ---
 
