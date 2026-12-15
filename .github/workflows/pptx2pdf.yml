@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - '**.pptx'
+      - '.github/workflows/pptx2pdf.yml'
   workflow_dispatch:
 
 permissions:
@@ -20,6 +21,20 @@ jobs:
           docker run -d --name oo --network host \
             -e JWT_ENABLED=false onlyoffice/documentserver
           until curl -sf http://localhost/healthcheck | grep -q true; do sleep 5; done
+
+          # Schriften der Präsentation installieren. OnlyOffice ignoriert die im
+          # PPTX eingebetteten Schriften und nimmt sonst eine Ersatzschrift mit
+          # anderer Breite -> Text bricht falsch um (z.B. der ASCII-Dino).
+          mkdir -p /tmp/fonts && cd /tmp/fonts
+          curl -sfL -o jb.zip https://github.com/JetBrains/JetBrainsMono/releases/download/v2.304/JetBrainsMono-2.304.zip
+          curl -sfL -o inter.zip https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip
+          unzip -qj jb.zip 'fonts/ttf/*.ttf' -d ttf
+          unzip -qj inter.zip 'extras/ttf/*.ttf' -d ttf
+          docker exec oo mkdir -p /usr/share/fonts/truetype/praesentation
+          docker cp ttf/. oo:/usr/share/fonts/truetype/praesentation/
+          docker exec oo /usr/bin/documentserver-generate-allfonts.sh
+          docker exec oo fc-list | grep -E 'JetBrains|Inter' | head -5 || true
+          cd -
           docker exec oo sed -i 's/"allowPrivateIPAddress": false/"allowPrivateIPAddress": true/; s/"allowMetaIPAddress": false/"allowMetaIPAddress": true/' /etc/onlyoffice/documentserver/default.json
           docker exec oo supervisorctl restart all
           sleep 30
