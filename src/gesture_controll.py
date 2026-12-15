@@ -56,8 +56,8 @@ class Gesture_controll:
 
         hand_size = np.linalg.norm(pts[9] - pts[0])
 
-        # self.pos_x, self.pos_y = pts[8]
-        self.pos_x, self.pos_y = np.mean(pts, axis=0)
+        palm_center = (pts[0] + pts[9]) * 0.5
+        self.pos_x, self.pos_y = palm_center
 
         # normalisierte Fingerabstände
         self.dist_left = np.linalg.norm(pts[8] - pts[4]) / hand_size
