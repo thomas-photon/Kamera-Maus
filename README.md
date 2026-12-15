@@ -7,6 +7,8 @@ Ziel dieses Projekts ist es, die Maus des PCs mittels Gestensteuerung über eine
 
 ![Kamera-Maus](img/demo_bild.png)
 
+[Kamera-Maus-Demo (Video)](img/kamera_maus.mp4)
+
 ---
 
 ## Dependencies / Installation
