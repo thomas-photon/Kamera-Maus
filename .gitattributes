@@ -1,1 +1,2 @@
 assets/models/hand_landmarker.task filter=lfs diff=lfs merge=lfs -text
+Kamera-Maus_Praesentation.pptx filter=lfs diff=lfs merge=lfs -text
