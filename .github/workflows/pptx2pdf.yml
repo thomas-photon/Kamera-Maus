@@ -25,7 +25,10 @@ jobs:
           sleep 30
 
       - name: Dateiserver starten
-        run: python3 -m http.server 8000 &
+        run: |
+          python3 -m http.server 9000 --bind 127.0.0.1 &
+          sleep 2
+          curl -sI http://127.0.0.1:9000/ | head -1
 
       - name: Konvertieren
         run: |
@@ -33,10 +36,13 @@ jobs:
           find . -name '*.pptx' -not -path './.git/*' | while read -r f; do
             name=$(basename "$f" .pptx)
             key=$(echo "$f$(date +%s)" | md5sum | cut -c1-20)
-            url=$(curl -s -X POST http://localhost/converter \
+            enc=$(python3 -c 'import sys,urllib.parse as u; print(u.quote(sys.argv[1]))' "${f#./}")
+            resp=$(curl -s -X POST http://localhost/converter \
               -H 'Content-Type: application/json' -H 'Accept: application/json' \
-              -d "{\"async\":false,\"filetype\":\"pptx\",\"outputtype\":\"pdf\",\"key\":\"$key\",\"title\":\"$name.pdf\",\"url\":\"http://localhost:8000/${f#./}\"}" \
-              | jq -r '.fileUrl')
+              -d "{\"async\":false,\"filetype\":\"pptx\",\"outputtype\":\"pdf\",\"key\":\"$key\",\"title\":\"$name.pdf\",\"url\":\"http://127.0.0.1:9000/$enc\"}")
+            echo "$resp"
+            url=$(echo "$resp" | jq -r '.fileUrl // empty')
+            [ -n "$url" ] || { echo "Konvertierung fehlgeschlagen: $f"; exit 1; }
             curl -sf "$url" -o "pdf/$name.pdf"
           done
 
