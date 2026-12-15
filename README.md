@@ -16,7 +16,7 @@ source .venv/bin/activate
 pip install -e .
 ```
 
-Pyautogui und Evdev sind plattformabhängig und auf der anderen Plattform nicht notwendig.
+Ctypes und Evdev sind plattformabhängig und auf der anderen Plattform nicht notwendig.
 ### Windows
 - ctypes
 
