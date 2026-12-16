@@ -214,6 +214,9 @@ GIANT_START_TIME = 5
 GLIDE_HEIGHT = TUNNEL_LOW + 16 + 6  # 16 = Höhe vom Drachen
 GLIDE_STIFFNESS = 8  # wie schnell er zur Gleithöhe zieht
 
+# nach Game Over so viele Sekunden warten, bis Pinch/Faust neu startet
+RESTART_DELAY = 1.5
+
 # kleine Toleranz, damit es sich nicht unfair anfühlt
 HITBOX_MARGIN = 4
 
@@ -266,6 +269,7 @@ class RunnerGame:
         self.play_time = 0  # Sekunden seit Spielstart
         self.score = 0
         self.game_over = False
+        self.game_over_time = 0  # wann man gestorben ist
         self.last_time = time.time()
 
     def jump(self):
@@ -275,9 +279,11 @@ class RunnerGame:
             self.reset()
             return
 
-        # nach Game Over -> Neustart
+        # nach Game Over -> Neustart (erst nach kurzer Pause, damit ein
+        # Pinch/Faust, der noch vom Sterben kommt, nicht sofort neu startet)
         if self.game_over:
-            self.reset()
+            if time.time() - self.game_over_time >= RESTART_DELAY:
+                self.reset()
             return
 
         if self.on_ground:
@@ -376,6 +382,7 @@ class RunnerGame:
 
         if self.check_collision():
             self.game_over = True
+            self.game_over_time = now
             self.highscore = max(self.highscore, int(self.score))
 
     def update_dino(self, dt):
@@ -543,12 +550,14 @@ class RunnerGame:
             )
         elif self.game_over:
             draw.text(center, "GAME OVER", font=font, fill=GAME_OVER_COLOR, anchor="mm")
-            draw.text(
-                (WIDTH // 2, 140),
-                "Pinch = Neustart",
-                font=font,
-                fill=TEXT_COLOR,
-                anchor="mm",
-            )
+            # Hinweis erst zeigen, wenn Neustart wirklich möglich ist
+            if time.time() - self.game_over_time >= RESTART_DELAY:
+                draw.text(
+                    (WIDTH // 2, 140),
+                    "Pinch = Neustart",
+                    font=font,
+                    fill=TEXT_COLOR,
+                    anchor="mm",
+                )
 
         return np.array(pil_img)

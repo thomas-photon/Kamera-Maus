@@ -78,10 +78,19 @@ class FrameGrabber:
 
 class MediaPipe:
     def __init__(self, cpu_render):
-        self.landmarker = self.init_model(cpu_render)
+        self.landmarker = None
+        try:
+            self.landmarker = self.init_model(cpu_render)
+        except NotImplementedError:
+            # z.B. unter Windows: MediaPipe ist ohne GPU-Support gebaut
+            if cpu_render:
+                raise
+            print("GPU wird nicht unterstützt -> CPU wird benutzt.")
+            self.landmarker = self.init_model(True)
 
     def __del__(self):
-        self.landmarker.close()
+        if self.landmarker is not None:
+            self.landmarker.close()
 
     @staticmethod
     def init_model(cpu_render: bool):

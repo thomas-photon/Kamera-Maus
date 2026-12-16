@@ -373,7 +373,8 @@ if __name__ == "__main__":
 
     while not stop_event.is_set():
         ret, bgr_frame, frame_id = frame_grabber.read_latest()
-        if ret and frame_id == last_frame_id:
+        # noch kein Bild von der Kamera (z.B. direkt nach dem Start) oder kein neues
+        if not ret or bgr_frame is None or frame_id == last_frame_id:
             time.sleep(0.01)
             continue
         last_frame_id = frame_id
