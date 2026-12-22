@@ -67,6 +67,11 @@ class FrameGrabber:
                     self._frame = frame
                     self._frame_id += 1
 
+            if not ret:
+                # Kamera liefert gerade kein Bild (z.B. abgesteckt):
+                # kurz warten, statt mit 100% CPU zu rotieren
+                time.sleep(0.05)
+
     def read_latest(self):
         with self._lock:
             return self._ret, self._frame, self._frame_id
@@ -87,6 +92,11 @@ class MediaPipe:
                 raise
             print("GPU wird nicht unterstützt -> CPU wird benutzt.")
             self.landmarker = self.init_model(True)
+        except FileNotFoundError:
+            # Modelldatei fehlt (assets/models/hand_landmarker.task)
+            print("Hand-Modell wurde nicht gefunden.")
+            print("Datei erwartet unter: assets/models/hand_landmarker.task")
+            sys.exit(1)
 
     def __del__(self):
         if self.landmarker is not None:

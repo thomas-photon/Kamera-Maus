@@ -52,52 +52,6 @@ def handle_sigterm(signum, frame):
     stop_event.set()
 
 
-def get_cam_num():
-    try:
-        user_input = input("Bitte Kamera ID auswählen (Default = 0): ")
-        if user_input == "":
-            return 0
-
-        else:
-            return int(user_input)
-    except KeyboardInterrupt:
-        sys.exit(1)
-    except ValueError:
-        print("Keine gültige cap!")
-        sys.exit(1)
-
-
-def get_bg_size():
-    try:
-        print("Wähle die Monitor grösse:")
-        print("1: 1920x1080")
-        print("2: 2560x1440")
-        print("3: 2560x1600")
-        user_input = input("Bitte Auflösung auswählen (Default = 3): ")
-        match user_input:
-            case "1":
-                return (1920, 1080)
-            case "2":
-                return (2560, 1440)
-            case "" | "3":
-                return (2560, 1600)
-            case _:  # fallback bei falschem input
-                return (1920, 1080)
-
-    except KeyboardInterrupt:
-        sys.exit(1)
-
-
-def get_render_device():
-    try:
-        print("Render Gerät wählen:")
-        user_input = input("1: CPU\t2: GPU (Default = 2): ")
-        return user_input == "1"
-
-    except KeyboardInterrupt:
-        sys.exit(1)
-
-
 def init_font():
     global font_normal, font_title
     script_dir = Path(__file__).resolve().parent.parent
@@ -179,34 +133,34 @@ def draw_active_indicator(canvas, pos_x, state):
 
 
 def draw_gui(gesture: GestureControl, fps: int):
-    """return a 600x400 px info box"""
+    """return a 600x800 px info box"""
     background = np.zeros((800, 600, 3), dtype="uint8")  # y, x
     background[:, :] = (18, 18, 18)
 
     pil_img = Image.fromarray(background)
     draw = ImageDraw.Draw(pil_img)
-    draw.text((20, 20), "Kamera-Maus", font=font_title, fill=(277, 277, 277))
-    draw.text((20, 80), f"FPS: {fps}", font=font_normal, fill=(277, 277, 277))
+    draw.text((20, 20), "Kamera-Maus", font=font_title, fill=(255, 255, 255))
+    draw.text((20, 80), f"FPS: {fps}", font=font_normal, fill=(255, 255, 255))
     draw.text(
-        (20, 120), f"x: {gesture.pos_x:.0f}", font=font_normal, fill=(277, 277, 277)
+        (20, 120), f"x: {gesture.pos_x:.0f}", font=font_normal, fill=(255, 255, 255)
     )
     draw.text(
-        (200, 120), f"y: {gesture.pos_y:.0f}", font=font_normal, fill=(277, 277, 277)
+        (200, 120), f"y: {gesture.pos_y:.0f}", font=font_normal, fill=(255, 255, 255)
     )
     draw.text(
-        (20, 180), f"l: {gesture.dist_left:.2f}", font=font_normal, fill=(277, 277, 277)
+        (20, 180), f"l: {gesture.dist_left:.2f}", font=font_normal, fill=(255, 255, 255)
     )
     draw.text(
         (200, 180),
         f"r: {gesture.dist_right:.2f}",
         font=font_normal,
-        fill=(277, 277, 277),
+        fill=(255, 255, 255),
     )
     draw.text(
         (380, 180),
         f"f: {gesture.fist_ratio:.2f}",
         font=font_normal,
-        fill=(277, 277, 277),
+        fill=(255, 255, 255),
     )
 
     # Reset-Button
@@ -282,7 +236,7 @@ def process_user_input_key(gesture, game, config):
     gesture.click_threshold_OFF = max(
         gesture.click_threshold_ON, gesture.click_threshold_OFF
     )
-    gesture.click_threshold_OFF = min(3, gesture.click_threshold_OFF)
+    gesture.click_threshold_OFF = min(SLIDER_MAX, gesture.click_threshold_OFF)
     gesture.click_threshold_ON = min(
         gesture.click_threshold_ON, gesture.click_threshold_OFF
     )
@@ -362,6 +316,7 @@ if __name__ == "__main__":
     WINDOW_W = int(window_size[0])
     WINDOW_H = int(window_size[1])
 
+    mouse = None  # wird nur gebraucht, wenn der Mausmodus aktiv ist
     if os.name == "nt":
         print("OS: Windows")
         if config["enable_mouse_mode"]:
@@ -383,8 +338,11 @@ if __name__ == "__main__":
     gesture = GestureControl()
     # gesture_control: True Mausmodus, False Spielmodus
     if config["enable_mouse_mode"] and config["enable_game_mode"]:
+        # beide Modi aktiv -> default_mode entscheidet
         gesture.gesture_control = (config["default_mode"] != "game")
-    gesture.gesture_control = not (config["enable_game_mode"])
+    else:
+        # nur ein Modus aktiv
+        gesture.gesture_control = not (config["enable_game_mode"])
     game = RunnerGame()
     last_click = False  # für Flankenerkennung beim Springen
     last_fist = False  # für Flankenerkennung beim Megasprung
@@ -427,7 +385,8 @@ if __name__ == "__main__":
         gesture.check_gestures(points)
 
         if gesture.gesture_control:
-            gesture.control_mouse(mouse)
+            if mouse is not None:
+                gesture.control_mouse(mouse)
         else:
             last_click, last_fist = game_mode(game, last_click, last_fist)
 
