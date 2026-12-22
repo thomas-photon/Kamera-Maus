@@ -65,6 +65,10 @@ Pro Frame laufen fünf Schritte:
 4. **Gestenlogik:** Fingerabstände berechnen, Klicks erkennen.
 5. **Ausgabe:** GUI, Kamerabild und Spiel in ein Fenster zeichnen.
 
+### Weniger als 30 FPS?
+
+Das Programm läuft bei guter Beleuchtung flüssig mit 30 FPS. Wird es weniger, kann eine zu hohe Belichtungszeit der Kamera die Ursache sein – resp. ein zu dunkler Raum: Bei wenig Licht verlängert die Kamera die Belichtungszeit automatisch, was die Bildrate deckelt. Abhilfe: mehr Licht im Raum.
+
 ### Klick-Erkennung
 Die Abstände werden relativ zur Handgrösse normiert, damit die Geste nah an der Kamera und weit weg gleich funktioniert. Referenz ist `H = ‖P9 − P0‖` (Handgelenk bis Mittelfinger-Ansatz).
 
