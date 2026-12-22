@@ -1,0 +1,27 @@
+# Konfiguration für die Kamera-Maus
+
+#Kamera ID vom PC
+cam_id = 0
+
+# Welche Modus relaub sind. Für Messen / Ausstellungen wird
+# empfohlen den Mausmodus zu Deaktivieren.
+enable_mouse_mode = false
+enable_game_mode = true
+
+# In welchem Modus das Programm gestartet werden soll.
+# Nur relevant falls beide aktiv sind.
+# möglich: "game", "mouse"
+default_mode = "game"
+
+# Bildschirmauflösung
+# mögliche einstellungen:
+# 1920x1080
+# 1920x1200
+# 2560x1440
+# 2560x1600
+screen_size = "2560x1600"
+
+# Wo die MediaPipe gerendert werden soll.
+# Auswahl: "CPU", "GPU"
+render_device = "GPU"
+
