@@ -29,7 +29,13 @@ Ctypes und Evdev sind plattformabhängig und auf der anderen Plattform nicht not
 
 ## Bedienung
 
-Virtuelle Umgebung betreten und Programm starten:
+Startskript (legt die virtuelle Umgebung bei Bedarf an, installiert die Abhängigkeiten und startet das Programm):
+```sh
+./start.sh        # Linux
+start.bat         # Windows (auch per Doppelklick)
+```
+
+Manuell: Virtuelle Umgebung betreten und Programm starten:
 ```sh
 source .venv/bin/activate
 python src/main.py
