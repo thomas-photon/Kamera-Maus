@@ -1,1 +1,2 @@
 assets/models/hand_landmarker.task filter=lfs diff=lfs merge=lfs -text
+start.bat text eol=crlf
