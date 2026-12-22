@@ -86,7 +86,7 @@ Die virtuelle Maus wird vom Betriebssystem als Hardware erkannt, damit gelten di
 |---|---|
 | `main.py` | Init, GUI zeichnen, alles managen |
 | `computer_vision.py` | Bild lesen, Bild verarbeiten, Hand erkennen (MediaPipe) |
-| `gesture_controll.py` | Hand verarbeiten, Gesten erkennen, Mausbewegung berechnen |
+| `gesture_control.py` | Hand verarbeiten, Gesten erkennen, Mausbewegung berechnen |
 | `game.py` | Dino-Spiel |
 | `mouse_linux.py` | Maus über evdev |
 | `mouse_windows.py` | Maus über ctypes |

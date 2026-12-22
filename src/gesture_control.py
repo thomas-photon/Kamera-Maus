@@ -12,9 +12,9 @@ DEFAULT_THRESHOLD_ON = 0.35
 DEFAULT_THRESHOLD_OFF = 0.55
 
 
-class Gesture_controll:
+class GestureControl:
     def __init__(self):
-        self.gesture_controll = True  # if true game disabled
+        self.gesture_control = True  # if true game disabled
         self.BNT_R = False
         self.BNT_L = False
         self.BNT_R_old = False
@@ -44,8 +44,8 @@ class Gesture_controll:
         self.fist_ratio = 0
 
     def _calc_hand_dist(self, points):
-        """try to detect a hand and calc the distanz between the fingers.
-        returns True if a hand was detectet"""
+        """try to detect a hand and calc the distance between the fingers.
+        returns True if a hand was detected"""
         pts = np.array(points, dtype=float)
 
         if len(pts) < 21:
@@ -85,7 +85,7 @@ class Gesture_controll:
             if DEBUG_OUT:
                 print("Hand geöffnet")
 
-        # wenn eine faust gemacht wird sollen keine finger detekeirt werden
+        # wenn eine Faust gemacht wird sollen keine Finger detektiert werden
         # da eh beide True wären
         if self.is_fist:
             return
@@ -123,7 +123,7 @@ class Gesture_controll:
 
         return delta
 
-    def controll_mouse(self, mouse):
+    def control_mouse(self, mouse):
         if self.is_fist:
             delta_x = self._calc_mouse_move(self.pos_x, self.pos_x_old)
             delta_y = self._calc_mouse_move(self.pos_y, self.pos_y_old)
