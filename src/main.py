@@ -16,6 +16,7 @@ import signal
 import sys
 import threading
 import time
+import tomllib
 from pathlib import Path
 
 import cv2
@@ -32,8 +33,6 @@ stop_event = threading.Event()
 
 # Fenster-Layout (wird im Vollbild auf den Bildschirm skaliert)
 # links: GUI oben, Game darunter | rechts: Kamerabild
-WINDOW_W = 1920
-WINDOW_H = 1080
 BG_COLOR = (18, 18, 18)
 
 # Slider links in der GUI (Pixel im GUI-Bild)
@@ -181,7 +180,7 @@ def draw_active_indicator(canvas, pos_x, state):
 
 def draw_gui(gesture: Gesture_controll, fps: int):
     """return a 600x400 px info box"""
-    background = np.zeros((1200, 600, 3), dtype="uint8")  # y, x
+    background = np.zeros((800, 600, 3), dtype="uint8")  # y, x
     background[:, :] = (18, 18, 18)
 
     pil_img = Image.fromarray(background)
@@ -225,17 +224,17 @@ def draw_gui(gesture: Gesture_controll, fps: int):
     else:
         text = ["Mode: Gamemodus"]
 
-    text.extend(
-        [
-            "Steuerung:",
-            "g: Wechsle Maus / Game Modus",
-            "r: reset Schieber",
-            "' ', w: Springen",
-            "d: Gleiten",
-            "e: Megasprung",
-            "s: Ducken",
-        ]
-    )
+    # text.extend(
+    #     [
+    #         "Steuerung:",
+    #         "g: Wechsle Maus / Game Modus",
+    #         "r: reset Schieber",
+    #         "' ', w: Springen",
+    #         "d: Gleiten",
+    #         "e: Megasprung",
+    #         "s: Ducken",
+    #     ]
+    # )
     for n, i in enumerate(text):
         draw.text((20, 600 + n * 40), i, font=font_normal, fill=(230, 230, 230))
 
@@ -252,7 +251,7 @@ def draw_gui(gesture: Gesture_controll, fps: int):
     return background
 
 
-def prosses_useriput_key(gesture, game):
+def prosses_useriput_key(gesture, game, config):
     key = cv2.waitKey(1) & 0xFF
     match chr(key):
         case "q":
@@ -276,7 +275,8 @@ def prosses_useriput_key(gesture, game):
         case "l":
             gesture.click_threshold_ON += 0.1
         case "g":
-            gesture.gesture_controll = not gesture.gesture_controll
+            if config["enable_mouse_mode"] and config["enable_game_mode"]:
+                gesture.gesture_controll = not gesture.gesture_controll
 
     gesture.click_threshold_ON = max(0, gesture.click_threshold_ON)
     gesture.click_threshold_OFF = max(
@@ -314,35 +314,77 @@ def game_mode(game, last_click, last_fist):
     return left, fist
 
 
+def init_config():
+    script_dir = Path(__file__).resolve().parent
+    config_path = script_dir.parent / "config.toml"
+
+    print("Versuche config zu laden ...")
+    try:
+        with open(config_path, "rb") as config_file:
+            config = tomllib.load(config_file)
+    except FileNotFoundError:
+        print("Config couldn't be found.")
+        sys.exit(1)
+    except tomllib.TOMLDecodeError:
+        print("Config has a format error.")
+        sys.exit(1)
+
+    if type(config.get("cam_id")) != int:
+        print("Ungültige cam_ID!")
+        raise SystemExit(1)
+    if type(config.get("enable_mouse_mode")) != bool:
+        print("enable_mouse_mode muss ein bool sein!")
+        raise SystemExit(1)
+    if type(config.get("enable_game_mode")) != bool:
+        print("enable_game_mode muss ein bool sein!")
+        raise SystemExit(1)
+    if config.get("default_mode") not in ["game", "mouse"]:
+        print("default_mode muss 'game' oder 'mouse' sein!")
+        raise SystemExit(1)
+    if config.get("screen_size") not in ["1920x1080", "1920x1200", "2560x1440", "2560x1600"]:
+        print("Ungültige Monitorauflösung!")
+        raise SystemExit(1)
+    if config.get("render_device") not in ["GPU", "CPU"]:
+        print("Ungültiges render_device!")
+        raise SystemExit(1)
+
+
+    print("Config successfully loaded.")
+    return config
+
+
 if __name__ == "__main__":
-    if os.name == "nt":
-        print("OS: Windows")
-        from mouse_windows import WindowsMouse
-
-        mouse = WindowsMouse()
-
-    else:
-        print("OS: Linux")
-        from mouse_linux import LinuxMouse
-
-        mouse = LinuxMouse()
-        os.environ["QT_QPA_PLATFORM"] = "xcb"  # notwendig für mediapipe auf Linux
-
     signal.signal(signal.SIGTERM, handle_sigterm)
     signal.signal(signal.SIGINT, handle_sigterm)
 
-    cpu_render = get_render_device()
-    WINDOW_W, WINDOW_H = get_bg_size()
+    config: dict = init_config()
+    window_size = str(config.get("screen_size")).split("x")
+    WINDOW_W = int(window_size[0])
+    WINDOW_H = int(window_size[1])
 
-    # Kamera auswählen
-    cam_num = get_cam_num()
-    print(f"Gewählte Kamera: {cam_num}")
+    if os.name == "nt":
+        print("OS: Windows")
+        if config["enable_mouse_mode"]:
+            from mouse_windows import WindowsMouse
+            mouse = WindowsMouse()
+
+    else:
+        print("OS: Linux")
+        os.environ["QT_QPA_PLATFORM"] = "xcb"  # notwendig für mediapipe auf Linux
+        if config["enable_mouse_mode"]:
+            from mouse_linux import LinuxMouse
+            mouse = LinuxMouse()
 
     # Kamera und Modell initialisieren
-    frame_grabber = FrameGrabber(cam_num)
+    frame_grabber = FrameGrabber(config["cam_id"])
+    cpu_render = (config["render_device"] == "CPU")
     media_pipe = MediaPipe(cpu_render)
 
     gesture = Gesture_controll()
+    # controll_mouse: True Mausmode, False gamemode
+    if config["enable_mouse_mode"] and config["enable_game_mode"]:
+        gesture.gesture_controll = (config["default_mode"] != "game")
+    gesture.gesture_controll = not (config["enable_game_mode"])
     game = RunnerGame()
     last_click = False  # für Flankenerkennung beim Springen
     last_fist = False  # für Flankenerkennung beim Megasprung
@@ -366,7 +408,7 @@ if __name__ == "__main__":
     fps_time = 0
     fps_display = 0
 
-    canvas = np.zeros((1440, 2560, 3), dtype="uint8")  # y, x
+    canvas = np.zeros((WINDOW_H, WINDOW_W, 3), dtype="uint8")  # y, x
     canvas[:, :] = BG_COLOR
 
     last_frame_id = 0
@@ -390,22 +432,25 @@ if __name__ == "__main__":
             last_click, last_fist = game_mode(game, last_click, last_fist)
 
         gui = draw_gui(gesture, fps_display)
-        canvas[0:1200, 0:600] = gui
+        # canvas[0:1200, 0:600] = gui
+        canvas[0:800, 0:600] = gui
 
         # cam target 1920x1080
-        fhd_frame = cv2.resize(cam_frame, (1920, 1080))
-        canvas[0:1080, 640:2560] = fhd_frame
+        cam_w = WINDOW_W - 640
+        cam_h = 1080 if WINDOW_W == 2560 else 720
+        fhd_frame = cv2.resize(cam_frame, (cam_w, cam_h))
+        canvas[0:cam_h, 640:WINDOW_W] = fhd_frame
 
         # draw_game(canvas, game)
         game_img = game.draw(font_normal)
-        game_img = cv2.resize(game_img, (2560, 360), interpolation=cv2.INTER_NEAREST)
-        canvas[1080:1440, 0:2560] = game_img
+        game_h = WINDOW_H - cam_h
+        game_img = cv2.resize(game_img, (WINDOW_W, game_h), interpolation=cv2.INTER_NEAREST)
+        canvas[cam_h:WINDOW_H, 0:WINDOW_W] = game_img
 
         frame = cv2.cvtColor(canvas, cv2.COLOR_RGB2BGR)
-        frame = cv2.resize(frame, (WINDOW_W, WINDOW_H), interpolation=cv2.INTER_NEAREST)
 
         cv2.imshow(window_name, frame)
-        prosses_useriput_key(gesture, game)
+        prosses_useriput_key(gesture, game, config)
 
         fps += 1
         if (time.time() - fps_time) > 1:
