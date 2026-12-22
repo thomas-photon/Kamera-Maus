@@ -233,7 +233,9 @@ def draw_sprite(img, sprite, x, y):
             py = int(y) + row * SCALE
 
             # nichts ausserhalb vom Bild zeichnen
-            if px < 0 or px + SCALE > WIDTH:
+            # (py < 0 wäre sonst stillschweigend unten im Bild, wegen
+            # negativen NumPy-Indizes)
+            if px < 0 or px + SCALE > WIDTH or py < 0 or py + SCALE > HEIGHT:
                 continue
 
             color = COLORS.get(char, DINO_COLOR)  # "#" ist der Dino
@@ -414,26 +416,31 @@ class RunnerGame:
             self.next_spawn = random.uniform(1.4, 2.8)
 
             r = random.random()
-            if self.play_time > TUNNEL_START_TIME and r < TUNNEL_CHANCE:
-                self.spawn_tunnel()
-                return
-            r -= TUNNEL_CHANCE
+            if self.play_time > TUNNEL_START_TIME:
+                if r < TUNNEL_CHANCE:
+                    self.spawn_tunnel()
+                    return
+                # Tunnel-Wahrscheinlichkeit "verbrauchen",
+                # damit die restlichen Hindernisse korrekt verteilt werden
+                r -= TUNNEL_CHANCE
 
             if self.play_time > GIANT_START_TIME and r < GIANT_CHANCE:
-                w, h = sprite_size(TREE_GIANT)
+                _, h = sprite_size(TREE_GIANT)
                 self.obstacles.append(
                     {"x": WIDTH, "y": GROUND_Y - h, "type": "baum_riesig"}
                 )
+            # Drache hat eine eigene Wahrscheinlichkeit:
+            # mit DRAGON_CHANCE kommt er "statt einem Baum"
             elif random.random() < DRAGON_CHANCE:
-                w, h = sprite_size(DRAGON_UP)
+                _, h = sprite_size(DRAGON_UP)
                 y = GROUND_Y - DRAGON_HEIGHT - h
                 self.obstacles.append({"x": WIDTH, "y": y, "type": "drache"})
             else:
                 tree_type = random.choice(["baum_gross", "baum_klein"])
                 if tree_type == "baum_gross":
-                    w, h = sprite_size(TREE_BIG)
+                    _, h = sprite_size(TREE_BIG)
                 else:
-                    w, h = sprite_size(TREE_SMALL)
+                    _, h = sprite_size(TREE_SMALL)
                 self.obstacles.append(
                     {"x": WIDTH, "y": GROUND_Y - h, "type": tree_type}
                 )

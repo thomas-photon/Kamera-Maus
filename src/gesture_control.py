@@ -49,12 +49,18 @@ class GestureControl:
         pts = np.array(points, dtype=float)
 
         if len(pts) < 21:
+            # Hand verloren -> alle Zustände zurücksetzen,
+            # sonst bleibt z.B. is_fist für immer hängen
             self.BNT_L = False
             self.BNT_R = False
+            self.is_fist = False
             self._reset_stats()
             return False
 
         hand_size = np.linalg.norm(pts[9] - pts[0])
+        if hand_size <= 0:
+            # degenerate Landmarks (alle Punkte gleich) -> wie "keine Hand" behandeln
+            return False
 
         palm_center = (pts[0] + pts[9]) * 0.5
         self.pos_x, self.pos_y = palm_center
