@@ -41,7 +41,7 @@ class FrameGrabber:
 
         self._cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
         self._cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1920)
-        self._cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 1080)  # 720p für 16:9
+        self._cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 1080)  # 1080p für 16:9
         self._cap.set(cv2.CAP_PROP_FPS, 30)
 
         if DEBUG_OUT:

@@ -12,9 +12,9 @@ MOUSE_CAPABILITIES = {
 
 class LinuxMouse:
     def __init__(self):
-        self.ui = self._creat_virtual_device()
+        self.ui = self._create_virtual_device()
 
-    def _creat_virtual_device(self):
+    def _create_virtual_device(self):
         # Virtuelles Mausgerät erstellen
         try:
             ui = evdev.UInput(
@@ -24,12 +24,12 @@ class LinuxMouse:
                 product=0x0000,
                 version=1,
             )
-            print("Virtuelle Maus konnte erstellt werden.")
+            print("Die virtuelle Maus konnte erstellt werden.")
             return ui
         except PermissionError:
-            print("Error: keine berechtigungen für 'uinput'.")
+            print("Error: keine Berechtigungen für 'uinput'.")
             print(
-                "Stelle sicher das du in der 'inpit' gruppe bist. z.b. Arch Linux 'sudo usermod -aG input $USER'"
+                "Stelle sicher, dass du in der 'input'-Gruppe bist. z.B. Arch Linux 'sudo usermod -aG input $USER'"
             )
             sys.exit(1)
         except Exception as e:

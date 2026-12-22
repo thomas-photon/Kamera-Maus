@@ -1,20 +1,20 @@
 # Konfiguration für die Kamera-Maus
 
-#Kamera ID vom PC
+# Kamera-ID vom PC
 cam_id = 0
 
-# Welche Modus relaub sind. Für Messen / Ausstellungen wird
-# empfohlen den Mausmodus zu Deaktivieren.
+# Welche Modi erlaubt sind. Für Messen / Ausstellungen wird
+# empfohlen, den Mausmodus zu deaktivieren.
 enable_mouse_mode = false
 enable_game_mode = true
 
 # In welchem Modus das Programm gestartet werden soll.
 # Nur relevant falls beide aktiv sind.
-# möglich: "game", "mouse"
+# Möglich: "game", "mouse"
 default_mode = "game"
 
 # Bildschirmauflösung
-# mögliche einstellungen:
+# Mögliche Einstellungen:
 # 1920x1080
 # 1920x1200
 # 2560x1440

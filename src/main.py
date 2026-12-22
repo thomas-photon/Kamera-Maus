@@ -4,7 +4,7 @@
 # PROJEKT:          Kamera-Maus (Bildverarbeitung 2 Projektarbeit)
 # BESCHREIBUNG:     PC-Maus steuerung mittels Kamera
 #
-# AUTOR:            Gulia Benz & Thomas Zwicker
+# AUTOR:            Giulia Benz & Thomas Zwicker
 # DATUM:            21.10.2026
 # VERSION:          1.0
 #
@@ -25,7 +25,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from computer_vision import FrameGrabber, MediaPipe
 from game import RunnerGame
-from gesture_controll import Gesture_controll
+from gesture_control import GestureControl
 
 DEBUG_OUT = False
 
@@ -178,7 +178,7 @@ def draw_active_indicator(canvas, pos_x, state):
         cv2.circle(canvas, (pos_x, 250), 20, (0, 200, 200), 5)
 
 
-def draw_gui(gesture: Gesture_controll, fps: int):
+def draw_gui(gesture: GestureControl, fps: int):
     """return a 600x400 px info box"""
     background = np.zeros((800, 600, 3), dtype="uint8")  # y, x
     background[:, :] = (18, 18, 18)
@@ -219,7 +219,7 @@ def draw_gui(gesture: Gesture_controll, fps: int):
         button_center, "Reset (r)", font=font_normal, fill=(230, 230, 230), anchor="mm"
     )
 
-    if gesture.gesture_controll:
+    if gesture.gesture_control:
         text = ["Mode: Mausmodus"]
     else:
         text = ["Mode: Gamemodus"]
@@ -251,7 +251,7 @@ def draw_gui(gesture: Gesture_controll, fps: int):
     return background
 
 
-def prosses_useriput_key(gesture, game, config):
+def process_user_input_key(gesture, game, config):
     key = cv2.waitKey(1) & 0xFF
     match chr(key):
         case "q":
@@ -276,7 +276,7 @@ def prosses_useriput_key(gesture, game, config):
             gesture.click_threshold_ON += 0.1
         case "g":
             if config["enable_mouse_mode"] and config["enable_game_mode"]:
-                gesture.gesture_controll = not gesture.gesture_controll
+                gesture.gesture_control = not gesture.gesture_control
 
     gesture.click_threshold_ON = max(0, gesture.click_threshold_ON)
     gesture.click_threshold_OFF = max(
@@ -380,11 +380,11 @@ if __name__ == "__main__":
     cpu_render = (config["render_device"] == "CPU")
     media_pipe = MediaPipe(cpu_render)
 
-    gesture = Gesture_controll()
-    # controll_mouse: True Mausmode, False gamemode
+    gesture = GestureControl()
+    # gesture_control: True Mausmodus, False Spielmodus
     if config["enable_mouse_mode"] and config["enable_game_mode"]:
-        gesture.gesture_controll = (config["default_mode"] != "game")
-    gesture.gesture_controll = not (config["enable_game_mode"])
+        gesture.gesture_control = (config["default_mode"] != "game")
+    gesture.gesture_control = not (config["enable_game_mode"])
     game = RunnerGame()
     last_click = False  # für Flankenerkennung beim Springen
     last_fist = False  # für Flankenerkennung beim Megasprung
@@ -426,8 +426,8 @@ if __name__ == "__main__":
 
         gesture.check_gestures(points)
 
-        if gesture.gesture_controll:
-            gesture.controll_mouse(mouse)
+        if gesture.gesture_control:
+            gesture.control_mouse(mouse)
         else:
             last_click, last_fist = game_mode(game, last_click, last_fist)
 
@@ -450,7 +450,7 @@ if __name__ == "__main__":
         frame = cv2.cvtColor(canvas, cv2.COLOR_RGB2BGR)
 
         cv2.imshow(window_name, frame)
-        prosses_useriput_key(gesture, game, config)
+        process_user_input_key(gesture, game, config)
 
         fps += 1
         if (time.time() - fps_time) > 1:
